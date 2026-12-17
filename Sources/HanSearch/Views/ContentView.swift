@@ -61,6 +61,7 @@ struct ContentView: View {
             if #available(macOS 15.0, *) { TranslationBridge(store: store) }
         }
         .onAppear { focused = true }
+        .onChange(of: store.sourceHealth[store.mode]?.phase) { _, _ in store.onLayoutChanged?() }
         .onChange(of: store.inputRevision) { _, _ in store.searchIfNeeded() }
         .onChange(of: store.mode) { _, mode in
             if appGridFocused { appGridFocused = false }
@@ -325,7 +326,6 @@ struct ContentView: View {
         let pendingFile = store.keepsFileControls
         let showFileSort = store.canSortFileResults || pendingFile
         let visibleIDs = store.primaryResultIDs
-        let showsCalendarSort = store.mode == .calendar || (store.mode == .all && store.allQuickResults.contains(where: { $0.id.hasPrefix("quick:event:") }))
         let activeCategory = Self.categories.first(where: { $0.mode == store.mode })
         return VStack(spacing: 0) {
             if let activeCategory {
@@ -375,7 +375,7 @@ struct ContentView: View {
             }
             Divider().padding(.horizontal, 16)
             FileFilterBar(store: store)
-            if showFileSort || showsCalendarSort {
+            if showFileSort || store.showsCalendarSort {
                 HStack(spacing: 12) {
                     if showFileSort {
                         Picker(L.text("檔案排序"), selection: $store.fileSort) {
@@ -386,7 +386,7 @@ struct ContentView: View {
                             Text(L.text("正在讀取建立日期…")).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if showsCalendarSort {
+                    if store.showsCalendarSort {
                         Picker(L.text("行事曆排序"), selection: $store.calendarSort) {
                             ForEach(CalendarResultSort.allCases, id: \.self) { order in Text(L.text(order.title)).tag(order) }
                         }.fixedSize()
@@ -411,6 +411,9 @@ struct ContentView: View {
                 }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if store.mode == .alarms && store.allQuickResults.isEmpty {
                 AlarmListView { store.connect(.alarms) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.offersSourceSetup || (store.mode == .clipboard && !store.clipboardEnabled) {
+                SourceInvitation(store: store) { focused = true }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visibleIDs.isEmpty && !store.awaitingFirstBatch {
                 emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -425,7 +428,7 @@ struct ContentView: View {
                     Spacer()
                 }.padding(.horizontal, 16).padding(.vertical, 7)
             }
-            if !store.parsedFileQuery.active { SearchSourceHealthBanner(store: store) }
+            if !store.parsedFileQuery.active && !store.offersSourceSetup { SearchSourceHealthBanner(store: store) }
             if let translation = store.translationResult, store.details == nil {
                 Divider().padding(.horizontal, 16)
                 SearchTranslationAccessory(store: store, item: translation)
@@ -443,7 +446,7 @@ struct ContentView: View {
                         SearchActivityView(store: store)
                     } else {
                         HStack(spacing: 6) {
-                            if store.catalogRefreshing || store.indexing { ProgressView().controlSize(.mini) }
+                            if store.mode != .clipboard && store.mode != .calendar && (store.catalogRefreshing || store.indexing) { ProgressView().controlSize(.mini) }
                             Text(L.text(statusText)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -474,9 +477,18 @@ struct ContentView: View {
                         .help(L.text("先選取檔案，再按空白鍵預覽；輸入搜尋詞時仍可打空格。"))
                         .disabled(pendingFile)
                 }
-                Button { store.refreshCatalog() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }.buttonStyle(LauncherButtonStyle()).disabled(store.catalogRefreshing || store.catalogRoots.isEmpty).help(L.text("更新檔名清單"))
+                if store.mode == .clipboard && store.clipboardEnabled {
+                    if store.clipboardAccessDenied {
+                        Button(L.text("開啟隱私權設定")) { store.openSourcePrivacy(.clipboard) }.controlSize(.small)
+                    }
+                    Button(L.text("關閉並清除")) { store.clipboardEnabled = false; focused = true }.controlSize(.small)
+                } else if [.all, .names, .videos].contains(store.mode) {
+                    Button { store.refreshCatalog() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }.buttonStyle(LauncherButtonStyle()).disabled(store.catalogRefreshing || store.catalogRoots.isEmpty).help(L.text("更新檔名清單"))
+                }
                 SettingsEntryButton(store: store) { Image(systemName: "gearshape").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }.buttonStyle(LauncherButtonStyle()).help(L.text("設定與資料來源"))
-                Text(L.text("↵ 開啟")).font(.system(size: 11)).foregroundStyle(.secondary)
+                if store.selection != nil {
+                    Text(L.text(store.mode == .clipboard ? "↵ 複製" : "↵ 開啟")).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }.padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
@@ -606,10 +618,16 @@ struct ContentView: View {
         store.appLibrary.move(direction, query: store.query); return .handled
     }
     private var statusText: String {
-        if let activity = store.activityDescription { return activity }
         if !store.notice.isEmpty { return store.notice }
+        if store.mode == .clipboard {
+            if store.clipboardAccessDenied { return "系統已封鎖剪貼板存取" }
+            return store.clipboardEnabled ? "剪貼板記錄已啟用 · 僅限本次執行" : "剪貼板記錄已關閉"
+        }
+        if store.offersSourceSetup { return store.shouldOfferSourcePrivacy(store.mode) ? "需要授權" : "未連接" }
+        if store.mode == .calendar { return store.personalStatus[.calendar] ?? "未連接" }
+        if let activity = store.activityDescription { return activity }
         if store.mode == .contents { return store.documentIndexRoots.isEmpty ? "加入文件資料夾以建立 Han 全文索引" : store.indexNotice }
-        if store.mode == .notes || store.mode == .contacts || store.mode == .calendar || store.mode == .reminders || store.mode == .mail || store.mode == .shortcuts {
+        if store.mode == .notes || store.mode == .contacts || store.mode == .reminders || store.mode == .mail || store.mode == .shortcuts {
             return store.personalStatus[store.mode] ?? "尚未連接 · 前往設定啟用"
         }
         let summary = store.mode == .all && store.fullTextInAll && store.catalogRoots.isEmpty ? L.text(store.spotlightSupplement ? "Han 文件索引＋Spotlight 補充" : store.documentIndexRoots.isEmpty ? "尚未建立 Han 文件索引" : "Han 文件索引・已選資料夾") : L.text(store.catalogStatus)
@@ -675,24 +693,33 @@ struct ContentView: View {
             if [.all, .contents].contains(store.mode) && store.documentIndexRoots.isEmpty {
                 Button(L.text("加入文件資料夾…")) { store.chooseFolder() }.buttonStyle(.bordered)
             }
-            if store.mode == .clipboard && store.hasClipboardHistory && !store.query.isEmpty {
+            if !store.query.isEmpty && (store.mode == .clipboard || (store.mode == .calendar && store.sourceHealth[.calendar]?.phase == .ready)) {
                 Button(L.text("清除搜尋")) { store.query = ""; focused = true }.buttonStyle(.bordered)
-            } else if [.notes, .contacts, .calendar, .reminders, .mail, .shortcuts, .clipboard].contains(store.mode) {
+            } else if [.notes, .contacts, .reminders, .mail, .shortcuts].contains(store.mode) {
                 SettingsEntryButton(store: store) { Text(L.text("設定資料來源")) }.buttonStyle(.bordered)
             }
         }.padding(24)
     }
     private var emptyTitle: String {
         if store.mode == .clipboard && store.hasClipboardHistory && !store.query.isEmpty { return L.text("找不到符合的項目") }
-        if store.mode == .clipboard { return L.text(store.clipboardEnabled ? "尚無剪貼板記錄" : "啟用剪貼板記錄") }
-        if [.notes, .contacts, .calendar, .reminders, .mail, .shortcuts].contains(store.mode) && store.personalStatus[store.mode] == nil { return L.format("連接%@", L.text(store.mode.rawValue)) }
+        if store.mode == .clipboard { return L.text(store.clipboardAccessDenied ? "系統已封鎖剪貼板存取" : "尚無剪貼板記錄") }
+        if store.mode == .calendar {
+            if store.connecting.contains(.calendar) { return L.text("正在連接行事曆…") }
+            if store.sourceHealth[.calendar]?.phase == .failed { return L.text("行事曆讀取失敗") }
+            if store.sourceHealth[.calendar]?.phase == .ready && store.query.isEmpty { return L.text("行事曆已連接") }
+        }
         if store.query.isEmpty { return L.format("搜尋%@", L.text(store.mode.rawValue)) }
         return L.text(store.searching || store.verifyingDocumentContents ? "正在搜尋…" : "找不到符合的項目")
     }
     private var emptyDescription: String {
         if store.parsedFileQuery.active { return "可移除上方條件，或檢查檔案所在資料夾是否已加入搜尋。" }
         if store.mode == .clipboard && store.hasClipboardHistory && !store.query.isEmpty { return "" }
-        if store.mode == .clipboard { return "記錄預設關閉；啟用後只保留本次執行期間的文字。" }
+        if store.mode == .clipboard {
+            return store.clipboardAccessDenied ? "請在「隱私權與安全性」的剪貼板設定中允許 Spotlight Han，再複製一段文字。" : "現在複製一段文字，就會顯示在這裡。若 macOS 詢問，請允許貼上。"
+        }
+        if store.mode == .calendar && store.sourceHealth[.calendar]?.phase == .ready {
+            return store.query.isEmpty ? "輸入行程名稱、地點或備註，搜尋前後各一年的行程。" : "已搜尋前後各一年的行程，試試其他關鍵字。"
+        }
         if [.notes, .contacts, .calendar, .reminders, .mail, .shortcuts].contains(store.mode) { return store.personalStatus[store.mode] ?? "在設定中啟用，並依系統提示授權。" }
         if store.query.isEmpty { return "輸入關鍵字，繁體與簡體一起比對。" }
         if store.verifyingDocumentContents { return "正在核對文件內文，已確認的結果會先顯示…" }

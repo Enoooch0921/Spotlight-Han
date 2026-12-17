@@ -9,8 +9,7 @@ struct DocumentIndexSettingsView: View {
             Section(L.text("搜尋整合")) {
                 Toggle(L.text("「全部」搜尋 Han 文件內文索引"), isOn: $store.fullTextInAll)
                 Toggle(L.text("額外使用 Spotlight 補充全機文件結果"), isOn: $store.spotlightSupplement)
-                Text(L.text("Spotlight 補充受系統索引與權限限制；不會擴大 Han 的資料夾索引範圍。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .help(L.text("Spotlight 補充受系統索引與權限限制；不會擴大 Han 的資料夾索引範圍。"))
             }
             Section(L.text("儲存空間")) {
                 LabeledContent(L.text("索引占用"), value: ByteCountFormatter.string(fromByteCount: store.indexSnapshot.bytes, countStyle: .file))
@@ -42,10 +41,6 @@ struct DocumentIndexSettingsView: View {
                     .disabled(store.indexing || store.documentRoots.isEmpty && store.unavailableDocumentRoots.isEmpty)
                 Button(L.text("忘記所有資料夾與搜尋索引"), role: .destructive) { store.forgetFolders() }
                     .disabled(store.catalogRefreshing || store.indexing)
-                DisclosureGroup(L.text("資料夾授權說明")) {
-                    Text(L.text("開發測試版在重新編譯或重新簽章後，macOS 仍可能要求重新授權；正式發行需要固定的開發者簽章。"))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             }
         }.formStyle(.grouped)
     }

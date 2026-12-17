@@ -1,51 +1,36 @@
 import SwiftUI
 
-enum OnboardingAppInput: String, CaseIterable {
-    case pinyin, zhuyin
-    var title: String { self == .pinyin ? "拼音首字母" : "注音首符號" }
-    var query: String { self == .pinyin ? "jsj" : "ㄐㄙㄐ" }
-    var explanation: String {
-        self == .pinyin
-            ? "輸入「計算機」的拼音首字母 jsj，也能找到 App。"
-            : "輸入「計算機」每個字的第一個注音符號 ㄐㄙㄐ，也能找到 App。"
-    }
-    var instruction: String {
-        self == .pinyin
-            ? "計算機 → ji suan ji → jsj。也支援完整拼音 jisuanji；右鍵點結果可自訂縮寫。"
-            : "計算機 → ㄐㄧˋ ㄙㄨㄢˋ ㄐㄧ → ㄐㄙㄐ。也支援完整注音；右鍵點結果可自訂縮寫。"
+/// A row with a status mark, used where onboarding reports what is set up.
+struct OnboardingStatusMark: View {
+    let done: Bool
+    var body: some View {
+        Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(done ? Color.green : Color.secondary.opacity(0.6))
+            .contentTransition(.symbolEffect(.replace))
     }
 }
 
-struct OnboardingNote: View {
+/// A short, quiet hint line. Use at most one per page.
+struct OnboardingHint: View {
     let text: String
-    var symbol = "info.circle"
+    var symbol = "lock"
     var body: some View {
-        Label { Text(L.text(text)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: symbol) }
-            .font(.callout).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+        Label(L.text(text), systemImage: symbol)
+            .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-struct OnboardingFeatureLine: View {
-    let title: String
-    let detail: String
-    let symbol: String
+/// A rounded panel matching the onboarding tiles.
+struct OnboardingPanel<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var colorScheme
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).frame(width: 24).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(L.text(title)).font(.headline)
-                Text(L.text(detail)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-struct OnboardingKey: View {
-    let text: String
-    var body: some View {
-        Text(text).font(.system(.body, design: .monospaced).weight(.medium))
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.08)))
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.035),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
     }
 }

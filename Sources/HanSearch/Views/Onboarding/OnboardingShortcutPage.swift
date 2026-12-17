@@ -3,44 +3,49 @@ import HanSearchCore
 
 struct OnboardingShortcutPage: View {
     @ObservedObject var store: SearchStore
-    let settings: (SettingsPage) -> Void
+    @Environment(\.launcherMotionEnabled) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 16) {
-                OnboardingKey(text: store.hotkeyNotice)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L.text("按一次開啟，再按一次收起。")).font(.headline)
-                    Text(L.text("切換到其他 App 後，也用同一組快捷鍵叫出 Han。"))
-                        .font(.callout).foregroundStyle(.secondary)
+        VStack(spacing: 26) {
+            HanKeycaps(text: store.hotkeyNotice, size: 26)
+                .scaleEffect(pulse ? 1.04 : 1)
+                .padding(.vertical, 18)
+                .id(store.hotkeyNotice)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            HStack(spacing: 10) {
+                ShortcutRecorder(title: L.text("更改快捷鍵…")) { store.changeHotkey?($0) }
+                    .frame(width: 150, height: 28)
+                if store.hotkeyNotice != ShortcutBinding.commandSpace.display {
+                    Button(L.text("改用 ⌘Space")) { store.changeHotkey?(.commandSpace) }.buttonStyle(.hanSecondary)
                 }
-                Spacer(minLength: 0)
-            }
-            GroupBox {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(L.text("喚出搜尋")).font(.headline)
-                        Spacer()
-                        Button(L.text("設定快捷鍵…")) { settings(.search) }
-                    }
-                    Text(L.text("可自訂組合，也可使用 ⌘Space。若原 Spotlight 仍占用，設定會提示並提供系統設定入口。"))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    if !store.hotkeyError.isEmpty {
-                        Label(L.text(store.hotkeyError), systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                }.padding(8)
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                Text(L.text("再次開啟搜尋")).font(.headline)
-                Picker(L.text("開啟時的行為"), selection: $store.reopenBehavior) {
-                    ForEach(SearchReopenBehavior.allCases, id: \.rawValue) { value in Text(L.text(value.title)).tag(value) }
-                }
-                if store.reopenBehavior == .timed { SearchRetentionEditor(store: store) }
-                Picker(L.text("預設搜尋頁"), selection: $store.defaultSearchMode) {
-                    ForEach(SearchMode.allCases, id: \.rawValue) { value in Text(L.text(value == .apps ? "應用程式" : value.rawValue)).tag(value) }
+                if store.hotkeyNotice != ShortcutBinding.standard.display {
+                    Button(L.text("恢復預設")) { store.changeHotkey?(.standard) }.buttonStyle(.hanQuiet)
                 }
             }
-            OnboardingNote(text: "預設保留 3 分鐘。從收起開始計時，只在下次開啟時判斷，不會打斷正在輸入的內容。")
+            if !store.hotkeyError.isEmpty {
+                VStack(spacing: 8) {
+                    Label(L.text(store.hotkeyError), systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center)
+                    Button(L.text("開啟 Spotlight 快捷鍵開關")) {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight")!)
+                    }.buttonStyle(.hanQuiet)
+                }
+                .transition(.opacity)
+            }
+            OnboardingHint(text: "Return 開啟結果，Esc 收起。", symbol: "return")
+                .padding(.top, 6)
+        }
+        .animation(HanControlMotion.allowed(motion, reduceMotion) ? HanControlMotion.content : nil, value: store.hotkeyNotice)
+        .animation(motion ? HanControlMotion.content : nil, value: store.hotkeyError)
+        .task {
+            guard HanControlMotion.allowed(motion, reduceMotion) else { return }
+            // One gentle "press" to show the keys are the thing to remember.
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.easeOut(duration: 0.12)) { pulse = true }
+            try? await Task.sleep(for: .milliseconds(130))
+            withAnimation(HanControlMotion.release) { pulse = false }
         }
     }
 }

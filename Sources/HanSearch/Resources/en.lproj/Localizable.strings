@@ -41,6 +41,7 @@
 "GitHub 專案與原始碼" = "GitHub project and source";
 "Google · 按下 Return 後開啟瀏覽器" = "Google · Press Return to open the browser";
 "Han 內文符合超過 200 筆，請增加關鍵字" = "More than 200 Han content matches; refine your query";
+"Han 只讀取你選的位置，索引只存在這台 Mac。" = "Han reads only the places you choose. The index stays on this Mac.";
 "Han 已收錄 %@ 份文件，%@ 份可搜尋內文，%@ 份未完成" = "Han indexed %@ documents; %@ have searchable text, %@ unfinished";
 "Han 文件全文索引" = "Han full-text document index";
 "Han 文件索引・已選資料夾" = "Han document index · Selected folders";
@@ -56,6 +57,7 @@
 "Han 自行讀取已選資料夾的 Word、文字 PDF、PowerPoint、Excel 與文字文件，索引保存在本機，重新開啟後可接續搜尋，不依賴 Spotlight。" = "Han reads Word, text-based PDF, PowerPoint, Excel and text files in selected folders. The local index persists across launches and works independently of Spotlight.";
 "Han 預設行事曆" = "Han default calendar";
 "Logic Pro／Final Cut Pro 開啟時暫停背景 OCR。" = "Pause background OCR while Logic Pro / Final Cut Pro is open.";
+"Mail、捷徑、時鐘" = "Mail, Shortcuts, Clock";
 "Mail、捷徑與系統時鐘，也能在設定中連接。" = "Mail, Shortcuts and Clock can also be connected in settings.";
 "Microsoft Office" = "Microsoft Office";
 "OCR 分批辨識中，已完成部分可搜尋" = "OCR is processing batches; completed portions are searchable";
@@ -73,6 +75,7 @@
 "PDF 已加密，請使用原本的 App 解鎖後查看。" = "This PDF is encrypted. Unlock it in its default app.";
 "PDF 超過 200 MB，請使用原本的 App 開啟。" = "This PDF exceeds 200 MB. Open it in its default app.";
 "Rates by ExchangeRate-API · 每日更新" = "Rates by ExchangeRate-API · Updated daily";
+"Return 開啟結果，Esc 收起。" = "Return opens a result. Esc hides Han.";
 "Spotlight Han %@ · 繁簡中文搜尋" = "Spotlight Han %@ · Traditional/Simplified Chinese search";
 "Spotlight Han %@ 可更新" = "Spotlight Han %@ is available";
 "Spotlight Han 搜尋" = "Search Spotlight Han";
@@ -85,6 +88,7 @@
 "Word、PDF、PowerPoint 與 Excel 內容" = "Word, PDF, PowerPoint and Excel contents";
 "iCloud 請在選擇視窗側欄選取；僅在雲端的檔案不會自動下載。照片圖庫套件不掃描，請選擇匯出的圖片資料夾。" = "Choose iCloud in the folder picker sidebar. Cloud-only files are not downloaded automatically. Photos library packages are skipped; choose a folder of exported images.";
 "iZotope" = "iZotope";
+"↵ 複製" = "↵ Copy";
 "↵ 開啟" = "↵ Open";
 "⌘1 App、⌘2 檔案、⌘3 捷徑、⌘4 剪貼板。Escape 收起面板。" = "⌘1 Apps, ⌘2 Files, ⌘3 Shortcuts, ⌘4 Clipboard. Escape dismisses search.";
 "⌘K 或右鍵可開啟操作選單。收藏保存在這台 Mac，僅影響符合搜尋的結果。重新命名和移動只適用於同一磁碟的一般檔案。" = "Press ⌘K or right-click for actions. Favorites stay on this Mac and only affect matching results. Rename and Move support regular files on the same volume.";
@@ -96,7 +100,9 @@
 "「讀取不完整」仍可搜尋已完成片段；明細區分雲端未下載、OCR 待接續、關閉、逾時或失敗。成功辨識但沒有文字的照片不算失敗。舊格式可轉成 PPTX／XLSX。" = "Partial reads keep completed excerpts searchable. Details distinguish cloud-only files, pending/disabled OCR, timeouts, and failures. Successfully processed photos with no text are not failures. Convert legacy files to PPTX/XLSX.";
 "「讀取不完整」仍可搜尋成功讀取的文件。展開未完成明細查看處理建議：雲端檔先下載、掃描 PDF 先做 OCR、舊格式轉成 PPTX／XLSX、損壞檔修復或重新匯出。" = "Partial reads still let you search successfully indexed documents. Expand failure details for remedies: download cloud files, run OCR on scans, convert older formats to PPTX/XLSX, or repair and re-export damaged documents.";
 "一個快捷鍵，回到手邊的事。" = "One shortcut. Back to your flow.";
+"一個快捷鍵，隨叫隨到。" = "One shortcut, always within reach.";
 "一個搜尋框，找回你要的東西" = "One search box. Find what you need.";
+"一切就緒" = "You're all set";
 "一次設定所有資料來源" = "Connect all sources";
 "一次連接 %@ 個來源" = "Connect %@ Sources Together";
 "一般" = "General";
@@ -117,6 +123,7 @@
 "下載語言可能需要一些時間；翻譯顯示在搜尋結果下方，原本的檔案與 App 搜尋不受影響。" = "Language downloads may take time. Translation appears below search results while app and file search remains available.";
 "下載資料夾中的" = "In Downloads";
 "不另設通知" = "No event notification";
+"不用切換 App，輸入就有答案。" = "Type and get the answer without switching apps.";
 "不用猜檔名是繁體還是簡體，也不用再翻好幾層資料夾。" = "Stop guessing which Chinese script a filename uses, or digging through folder after folder.";
 "不重複" = "Never";
 "中文 App 名稱、檔名與已連接資料的標題可用拼音或注音搜尋，例如 hongguo／hg、ㄏㄨㄥˊ ㄍㄨㄛˇ／ㄏㄍ。多音字依系統轉寫，可能有不同讀法；可用自訂縮寫補上。" = "Search Chinese app names, filenames and connected record titles using Pinyin or Zhuyin, such as hongguo / hg or ㄏㄨㄥˊ ㄍㄨㄛˇ / ㄏㄍ. System transliteration may choose a different pronunciation for polyphonic characters; custom aliases can add alternatives.";
@@ -178,6 +185,7 @@
 "備忘錄" = "Notes";
 "備忘錄會分批續讀，已載入內容可先搜尋；行事曆與提醒事項獨立在背景更新，不必等待備忘錄。" = "Notes continue in small batches, with loaded content searchable immediately. Calendar and Reminders refresh independently in the background.";
 "備忘錄本批未能繼續讀取；已保留先前進度，稍後可重新讀取。" = "This Notes batch made no progress. The previous checkpoint is preserved for the next attempt.";
+"僅在本次執行時記錄剪貼板文字" = "Remember clipboard text for this session only";
 "僅支援同一磁碟內的普通檔案，且不會覆寫同名項目。" = "Only regular files on the same volume are supported. Existing items won’t be overwritten.";
 "儲存" = "Save";
 "儲存空間" = "Storage";
@@ -208,6 +216,7 @@
 "全機文件結果會在背景讀取顯示中的文件摘要，凸顯繁簡命中字；讀取失敗、沒有完整字詞命中或超限會明確標示。" = "Visible system-index document results load excerpts in the background with cross-script highlights. Unavailable, non-literal or limited previews are labeled.";
 "全部" = "All";
 "全部 App" = "All Apps";
+"全部連接" = "Connect all";
 "全部重新讀取" = "Refresh All Connected Sources";
 "共享" = "Sharing";
 "其他" = "Other";
@@ -226,6 +235,8 @@
 "剪貼板" = "Clipboard";
 "剪貼板 · 按 Return 複製" = "Clipboard · Press Return to copy";
 "剪貼板 ⌘4" = "Clipboard ⌘4";
+"剪貼板記錄已啟用 · 僅限本次執行" = "Clipboard history on · This session only";
+"剪貼板記錄已關閉" = "Clipboard history off";
 "功能預覽・範例資料" = "Feature preview · Sample data";
 "加入 iCloud Drive…" = "Add iCloud Drive…";
 "加入常用資料夾與 iCloud" = "Add common folders and iCloud";
@@ -255,6 +266,7 @@
 "只在閒置時辨識" = "Recognize only while idle";
 "只整理尚未手動分類的 App；不覆蓋你的安排。音訊外掛本體不屬於可啟動的 App。" = "Only organizes apps without a manual category. Audio plug-in files are not launchable apps.";
 "只有按下「連接」才會要求對應權限。授權有效時，已連接來源可安靜背景更新。" = "Permission is requested only when you choose Connect. Authorized sources can update quietly in the background.";
+"只記錄啟用後新複製的文字，最多 50 筆，僅存於本機記憶體。關閉或結束 App 就會清空。未標記的敏感文字也可能被記錄。" = "Keeps up to 50 new text copies in memory on this Mac. Turning history off or quitting clears them. Unmarked sensitive text may be recorded.";
 "只設定到期日期，通知行為依系統提醒事項的設定。" = "Only a due date is set. Notifications follow your system Reminders settings.";
 "只設定日期（不指定通知時間）" = "Date only (no specific notification time)";
 "可以稍後再設定：設定頁左下角有使用說明，「更新與關於」可重新開啟這份引導。" = "You can set these up later. Open the User Guide at the bottom left of settings, or replay this guide in Updates & About.";
@@ -286,6 +298,8 @@
 "喚出搜尋" = "Show search";
 "喚出與接續" = "Open & Resume";
 "單份文件文字超過 Han 索引 8 MB 上限" = "Document text exceeds the Han index limit of 8 MB";
+"單位" = "Units";
+"單位換算" = "Unit conversion";
 "單位與溫度換算" = "Units & temperature";
 "單頁 OCR 辨識逾時" = "OCR timed out on a page";
 "四則運算、括號、百分比，也能轉換常見單位。" = "Arithmetic, parentheses, percentages and common unit conversions.";
@@ -302,6 +316,7 @@
 "在 Finder 顯示索引" = "Reveal index in Finder";
 "在「一般」設定再次開啟時的行為與預設頁。可每次清空、一直保留，或在指定時間內接續搜尋。計時從收起面板開始，重新啟動 App 不會還原上次的搜尋文字。" = "In General, choose your default page and whether to clear, keep or briefly resume searches. Retention starts when the panel is dismissed. Restarting the app does not restore the last query.";
 "在原本的 App 開啟" = "Open in Default App";
+"在搜尋面板選「行事曆」就能連接。按 ⌘4 可選擇本次啟用剪貼板記錄，只會顯示之後複製的文字。" = "Select Calendar in the search panel to connect it. Press ⌘4 to enable clipboard history for this session. Only newly copied text will appear.";
 "在本機背景辨識繁簡中文與英文，結果標示 OCR、片段及 PDF 頁碼；不修改原檔、不保存辨識圖片。" = "Recognizes Traditional/Simplified Chinese and English on device in the background. Results show OCR, excerpts, and PDF page numbers. Originals are unchanged; rendered images are not stored.";
 "在本機辨識文字，搜尋結果顯示命中片段與 PDF 頁碼。" = "Recognize text on this Mac, with matching excerpts and PDF page numbers in results.";
 "在索引設定開啟 Apple Vision OCR，再更新索引。" = "Enable Apple Vision OCR in index settings, then update the index.";
@@ -317,6 +332,7 @@
 "完整路徑" = "Full path";
 "容量包含文字、頁碼、搜尋索引及暫存日誌；預設 500 MB。實際大小取決於文字量，不按原始照片或 PDF 檔案大小等量複製。" = "Storage includes text, page numbers, search indexes, and temporary journals; the default budget is 500 MB. Size depends on extracted text; original images and PDFs are not duplicated.";
 "專注模式" = "Focus";
+"小工具" = "Tools";
 "小於 10MB 的" = "Under 10 MB";
 "少開幾個 App，多做一點事。" = "Open fewer apps. Get more done.";
 "尚有 %@ 份文件待接續，已完成部分可先搜尋" = "%@ documents await continuation; completed portions are already searchable";
@@ -327,7 +343,9 @@
 "尚未檢查更新" = "Updates have not been checked";
 "尚未確認完整內文命中，可能只有檔名、中繼資料或系統分詞符合；預設收起。" = "No confirmed literal content match. These may match names, metadata or system tokenization; collapsed by default.";
 "尚未辨識到時間，試試「明天下午3點開會」。" = "No time recognised. Try “tomorrow at 3pm meeting”.";
+"尚未連接" = "Not connected";
 "尚未連接 · 前往設定啟用" = "Not connected · Enable in Settings";
+"尚未選擇" = "Not chosen";
 "尚未選擇可用的資料夾" = "No available folder selected";
 "尚未選擇搜尋範圍" = "No search folders selected";
 "尚未選擇文件資料夾；Han 不會自動掃描整個使用者資料夾。" = "No document folders selected. Han does not automatically scan your entire home folder.";
@@ -354,6 +372,8 @@
 "已停止（沒有可用資料）" = "Stopped (no data available)";
 "已停止，可稍後逐一重新連接。" = "Stopped. You can reconnect sources individually later.";
 "已刪除分類；App 已回到原始分類" = "Category deleted. Apps returned to their original categories.";
+"已加入 %@ 個" = "%@ added";
+"已加入 %@ 個資料夾" = "%@ folders added";
 "已加入收藏" = "Added to favorites";
 "已啟用：登入這台 Mac 後自動開啟 Han。" = "Enabled. Han opens automatically when you log in.";
 "已完成 %@/%@ 個來源；%@ 個需注意（其中 %@ 個部分讀取），詳見下方狀態。" = "Updated %@/%@ sources; %@ need attention (%@ partially read). See each source below.";
@@ -363,6 +383,7 @@
 "已掃描 %@ 筆檔名…" = "Scanned %@ filenames…";
 "已搜尋 Han 收錄的文件與已連接資料；可增加搜尋資料夾。Spotlight 補充可在設定另行啟用；掃描 PDF 尚需 OCR。" = "Searched Han-indexed documents and connected sources. Add more folders to expand coverage. Spotlight supplementation is optional in Settings; scanned PDFs require OCR.";
 "已搜尋全機文件索引與已連接資料。可縮短關鍵字，或加入資料夾補強尚未索引的文件；掃描 PDF 尚需 OCR。" = "Searched the system document index and connected sources. Try fewer keywords or add a folder for unindexed documents. Scanned PDFs still need OCR.";
+"已搜尋前後各一年的行程，試試其他關鍵字。" = "Searched the past and next year. Try another keyword.";
 "已收錄" = "Indexed";
 "已收錄 %@ 筆可搜尋資料" = "%@ searchable items indexed";
 "已整理 %@ 個 App；保留原本手動分類" = "Organized %@ apps; kept existing manual categories";
@@ -394,6 +415,7 @@
 "已跳到索引命中頁；這次未能定位 OCR 文字。" = "Opened the indexed matching page, but OCR text could not be located this time.";
 "已載入 %@ 筆檔名，正在更新" = "Loaded %@ filenames; refreshing";
 "已送出設定，請到系統「登入項目」允許啟動。" = "Registered. Allow Han in System Settings > Login Items.";
+"已連接" = "Connected";
 "已連接 %@ 位聯絡人" = "Connected %@ contacts";
 "已連接 %@ 個捷徑" = "Connected %@ shortcuts";
 "已連接 %@ 個未完成提醒事項（10,000 筆上限）" = "Connected %@ incomplete reminders (10,000 maximum)";
@@ -457,6 +479,7 @@
 "應用程式 ⌘1" = "Applications ⌘1";
 "成功開啟後才學習。同一搜尋詞反覆開啟的結果會優先；常用 App／備忘錄／檔案等類型只小幅加分。空白的 App 分類仍按名稱或最近開啟排列，行事曆仍保留日期排序。" = "Learns only after a successful opening. Repeated choices for the same query take priority; usual result types receive a small boost. Browsing keeps its name/recent order and calendars retain date sorting.";
 "成功開啟的常用結果會逐漸優先，學習紀錄只留在本機。" = "Frequently opened results gradually rank higher. Learning history stays on this Mac.";
+"所有來源" = "All sources";
 "所有連接依序處理，避免同時跳出多個授權視窗。備忘錄分批載入並顯示進度；可按停止，已載入內容仍可搜尋。成功後會記住，之後自動讀取已授權的來源。" = "Sources connect one at a time. Notes load in batches with progress; loaded content remains searchable if you stop. Enabled sources are remembered and refreshed after launch.";
 "所選語言已安裝，可以開始翻譯。" = "Selected languages are installed and ready to use.";
 "找不到%@ App，請確認系統 App 仍可開啟。" = "Cannot find %@. Check that the system app can still be opened.";
@@ -470,6 +493,7 @@
 "拖曳以移動搜尋視窗" = "Drag to move the search window";
 "拼音、注音與搜尋縮寫" = "Pinyin, Zhuyin and Search Aliases";
 "拼音、注音，也可以自訂" = "Pinyin, Zhuyin and your own aliases";
+"拼音縮寫" = "Pinyin initials";
 "拼音首字母" = "Pinyin initials";
 "拼音首字母與注音首符號只套用 App；文件標題與內文維持文字比對。" = "Pinyin and Zhuyin initials apply only to apps. Document names and contents use text matching.";
 "持續重複，未設定結束日期。" = "Repeats indefinitely; no end date is set.";
@@ -477,6 +501,7 @@
 "按 Tab 新增提醒事項" = "Press Tab to create a reminder";
 "按 Tab 新增行事曆行程" = "Press Tab to create a calendar event";
 "按「全部重新讀取」即可一次更新所有已連接來源，不會彈出授權視窗。首次使用可按「一次設定所有資料來源」，缺少的系統授權會依序詢問。更新顯示各來源進度，可隨時停止。" = "Refresh all connected sources with one click, without permission dialogs. For first-time connections, use Set Up All Sources to request missing permissions in sequence. Each source shows progress, and you can stop at any time.";
+"按一次叫出，再按一次收起。" = "Press once to show, again to hide.";
 "按一次開啟，再按一次收起。" = "Press once to open. Again to dismiss.";
 "按下快捷鍵（Esc 取消）" = "Press a shortcut (Esc to cancel)";
 "捷徑" = "Shortcuts";
@@ -486,6 +511,7 @@
 "捷徑未完成：%@" = "Shortcut did not finish: %@";
 "掃描 PDF 需要先做 OCR；舊版 PPT／XLS 可轉成 PPTX／XLSX。未完整讀取時，設定會列出原因與處理方式。" = "Scanned PDFs need OCR first. Convert older PPT/XLS files to PPTX/XLSX. Settings lists read failures and suggested remedies.";
 "掃描或圖片文件需要先做 OCR；空白文件沒有內文可索引。" = "Run OCR on scanned or image documents first. Blank documents have no text to index.";
+"授權所選資料夾…" = "Allow selected folders…";
 "授權有效時安靜更新，不會反覆詢問。行事曆／提醒事項每5分鐘及收到變更後更新；其他已連接來源與文件索引每15分鐘更新。權限失效會暫停並顯示狀態，等你主動重新連接。" = "Refreshes silently while permission is valid. Calendar and Reminders refresh every 5 minutes and after change notifications; other connected sources and document indexes refresh every 15 minutes. If permission is lost, refresh pauses until you reconnect.";
 "授權未完成，已停止後續連接，避免繼續疊加系統提示。" = "Permission did not finish. Remaining connections were stopped to avoid overlapping prompts.";
 "接電且閒置：加快背景 OCR" = "Connected and idle: faster background OCR";
@@ -497,14 +523,17 @@
 "提醒事項使用指定時間通知；提前通知請改用行事曆。" = "Reminders notify at the specified time. Use Calendar for advance notifications.";
 "提醒事項請只填一個通知時間；時間區間請用行事曆。" = "Use one notification time for a reminder. Use Calendar for time ranges.";
 "提醒時間" = "Reminder time";
+"換算" = "Conversion";
 "搜尋" = "Search";
 "搜尋%@" = "Search %@";
 "搜尋你允許取用的姓名、電話與電子郵件。" = "Search the names, phone numbers and emails you allow.";
 "搜尋前後各一年的行程、地點與備註。" = "Search events, locations and notes one year before and after today.";
+"搜尋前後各一年的行程、地點與備註。macOS 需要完整存取權，搜尋不會修改行程。" = "Search events, locations and notes from the past and next year. macOS requires full access. Searches never edit events.";
 "搜尋應用程式…" = "Search apps…";
 "搜尋整合" = "Search integration";
 "搜尋文件內文" = "Search document contents";
 "搜尋未完成提醒；也能在確認預覽後新增。" = "Search incomplete reminders, or create one after reviewing a preview.";
+"搜尋框也能直接算、直接查" = "The search field calculates and looks things up too";
 "搜尋標題與可讀取的純文字內文；不讀取鎖定備忘錄。" = "Search titles and accessible plain text. Locked notes are excluded.";
 "搜尋狀態" = "Search status";
 "搜尋範圍" = "Search folders";
@@ -526,6 +555,7 @@
 "收藏的檔案（%@）" = "Favorite files (%@)";
 "收起其他系統索引結果（%@）" = "Hide other system-index results (%@)";
 "收起完整翻譯" = "Collapse full translation";
+"改用 ⌘Space" = "Use ⌘Space";
 "放開以檢查檔案" = "Drop to inspect file";
 "文件" = "Documents";
 "文件・內文命中" = "Document · content match";
@@ -542,6 +572,7 @@
 "文件資料夾中的" = "In Documents";
 "文件資料夾授權無法恢復，請重新選擇；未顯示快取內文" = "Document folder access could not be restored. Reselect the folders; cached text is not shown.";
 "文件頁數或讀取時間超過 Han 索引上限" = "Document pages or reading time exceed the Han index limit";
+"文字辨識" = "Text recognition";
 "新增" = "Add";
 "新增分類" = "New category";
 "新增提醒事項" = "New reminder";
@@ -567,7 +598,12 @@
 "暫停文件索引" = "Pause document indexing";
 "暫停索引" = "Pause indexing";
 "暫無可用匯率" = "No exchange rates available";
+"更多來源" = "More sources";
+"更多選項" = "More options";
+"更改" = "Change";
+"更改…" = "Change…";
 "更改分類" = "Change Category";
+"更改快捷鍵…" = "Change shortcut…";
 "更新 App 清單" = "Refresh App List";
 "更新已選索引" = "Refresh Selected Indexes";
 "更新搜尋索引" = "Update search indexes";
@@ -579,6 +615,7 @@
 "最近開啟" = "Recently Opened";
 "有 %@ 個資料夾尚無法恢復存取；已保留原有選擇，請重新選擇相同資料夾。" = "Access to %@ folders could not be restored. Previous selections were kept; select the same folders again.";
 "有新版本可下載" = "An update is available";
+"未啟用" = "Off";
 "未完成提醒事項，最多 10,000 筆；亦可依輸入指令新增" = "Incomplete reminders, up to 10,000. Chinese commands can create new reminders.";
 "未寫明溫標時" = "When the scale is omitted";
 "未找到可標示的文字；可繼續翻頁查看。" = "No text could be highlighted. You can still browse the PDF.";
@@ -588,6 +625,7 @@
 "本機翻譯語言" = "Translation languages";
 "本機解析 · 確認後才建立" = "Parsed on your Mac · Created only after confirmation";
 "本次加入行事曆" = "Calendar for this event";
+"本次啟用" = "Enable for this session";
 "本次選擇只套用這一筆；預設行事曆可在 Han 設定更改。" = "This choice applies to this event only. Change the default in Han Settings.";
 "柔和過渡動畫" = "Smooth transitions";
 "查看全部 App" = "View All Apps";
@@ -624,6 +662,7 @@
 "檔案與索引" = "Files & Index";
 "檔案與索引設定分類" = "File and index settings categories";
 "檢查更新…" = "Check for updates…";
+"檢查檔案能否被搜尋…" = "Check whether a file is searchable…";
 "檢查狀態" = "Check status";
 "檢查翻譯…" = "Check translation…";
 "檢查語言…" = "Check languages…";
@@ -672,6 +711,8 @@
 "正在載入預覽…" = "Loading preview…";
 "正在辨識圖片文字…" = "Recognizing image text…";
 "正在連接%@；可隨時停止" = "Connecting %@; you can stop at any time";
+"正在連接…" = "Connecting…";
+"正在連接行事曆…" = "Connecting Calendar…";
 "此幣別目前沒有可用匯率。" = "No rate available for this currency.";
 "此捷徑會執行你在捷徑 App 中設定的動作。請確認內容後執行。" = "This runs the actions defined in Shortcuts. Review them before continuing.";
 "此時間無法建立系統鬧鐘" = "Cannot create a Clock alarm at this time";
@@ -696,8 +737,10 @@
 "沒有可擷取的文字（空白或圖片）" = "No extractable text (empty or image-only)";
 "沒有符合的 App" = "No matching apps";
 "沿用檔名搜尋範圍" = "Use filename folders";
+"注音縮寫" = "Zhuyin initials";
 "注音鍵位：%@" = "Zhuyin keyboard: %@";
 "注音首符號" = "Zhuyin initials";
+"注音首符號也可以。" = "Zhuyin initials work too.";
 "混合搜尋：Han 提供可核對片段與頁碼，Spotlight 補充其他系統命中；重複檔案合併，無法驗證的系統結果收合顯示。" = "Hybrid search: Han supplies verifiable excerpts and pages; Spotlight adds other system matches. Duplicates are merged; unverified system matches stay collapsed.";
 "清單" = "List";
 "清除並重建索引" = "Clear and rebuild index";
@@ -730,7 +773,9 @@
 "無法開啟備忘錄，請檢查自動化授權。" = "Cannot open Notes. Check Automation permission.";
 "無法開啟檔案" = "Cannot open file";
 "無法開啟項目" = "Could not open the item";
+"現在複製一段文字，就會顯示在這裡。若 macOS 詢問，請允許貼上。" = "Copy some text to see it here. If macOS asks, allow pasting.";
 "由你選擇要連接的 App，授權後可背景更新。" = "Choose which apps to connect. Authorized sources can update in the background.";
+"略過" = "Skip";
 "登入 Mac 時自動啟動" = "Launch at login";
 "登入項目與延伸功能" = "Login Items & Extensions";
 "目前不會在登入時自動開啟。" = "Launch at login is off.";
@@ -743,6 +788,7 @@
 "目前支援每天、每週一個星期幾、每月一個日期；結束條件請在系統 App 調整。" = "Daily, one weekday per week, and one date per month are supported. Edit end conditions in the system app.";
 "目前清單沒有這個檔名" = "Missing from the current filename index";
 "目前無法取得匯率" = "Exchange rates unavailable";
+"目前狀態" = "Status";
 "目前第 %@／%@ 頁" = "Processing page %@ of %@";
 "目標語言" = "Target language";
 "直接在「全部」搜尋整台 Mac 已索引的 Word、PDF、PPT／PPTX 及文字文件，不必切換頁面。App 與檔名先顯示，文件內文結果隨後補上；只關閉 Spotlight 快捷鍵不影響此功能。" = "Search indexed Word, PDF, PPT/PPTX and text files across this Mac in All. App and filename results appear first, followed by document matches. Disabling the Spotlight shortcut does not disable its index.";
@@ -772,6 +818,7 @@
 "移除條件 %@" = "Remove filter %@";
 "移除範圍：%@" = "Remove folder: %@";
 "稍後" = "Later";
+"稍後再說" = "Not now";
 "稍後設定" = "Set up later";
 "空白鍵 預覽" = "Space Preview";
 "空白鍵或 Esc 返回搜尋" = "Space or Esc returns to search";
@@ -809,10 +856,12 @@
 "系統 Mail 收件匣前 200 封，內文每封前 16,000 字；不是所有信箱" = "First 200 messages in Mail's inbox, up to 16,000 characters each; not all mailboxes";
 "系統內建 App" = "Built-in macOS apps";
 "系統尚未提供所需的繁簡中文 OCR" = "Required Traditional/Simplified Chinese OCR is unavailable";
+"系統已封鎖剪貼板存取" = "Clipboard access blocked by macOS";
 "系統快速預覽 · 空白鍵或 Esc 返回搜尋" = "System Quick Look · Space or Esc returns to search";
 "系統找不到 App，請確認 App 仍在原本位置。" = "macOS cannot find the app. Check its location.";
 "系統文件搜尋與原生 Spotlight 相同，也可能依檔名或中繼資料命中；直接讀取的資料夾結果則會顯示命中文字附近的摘要。" = "Like native Spotlight, system document search may also match filenames or metadata. Directly indexed folders show snippets around matching text.";
 "系統文件索引 · 可在設定加入資料夾加強全文比對" = "System content index · Add a folder for direct content matching";
+"系統時鐘" = "System Clock";
 "系統時鐘捷徑尚未連接，請按「檢查連接」。" = "Clock shortcut is not connected. Choose Check connection.";
 "系統目前不支援這一組翻譯語言。" = "macOS does not currently support this language pair.";
 "系統目前無法確認登入項目狀態。" = "Login item status is unavailable.";
@@ -829,6 +878,7 @@
 "索引占用" = "Index size";
 "索引占用：%@" = "Index storage: %@";
 "索引含文件文字，僅保存在這台 Mac，不上傳，也不複製原始文件。預設略過 Library、快取、隱藏與部分開發資料夾；不跟隨符號連結。單檔 20 MB、可擷取文字 8 MB；首次建立較慢，之後只重新擷取有變動的文件。掃描 PDF 尚無 OCR。" = "The index contains document text and stays on this Mac. No uploads or copies of original files. Library, caches, hidden and some developer folders are excluded; symlinks are not followed. Limits: 20 MB per file, 8 MB extracted text. Initial indexing takes time; unchanged text is reused. No OCR for scanned PDFs.";
+"索引在背景進行，不影響你使用 Mac。" = "Indexing runs in the background while you work.";
 "索引容量上限" = "Index storage limit";
 "索引容量與進階選項" = "Index capacity & advanced options";
 "結束" = "End";
@@ -840,11 +890,14 @@
 "維護與清除" = "Maintenance and clearing";
 "網路" = "Network";
 "網路或匯率服務暫不可用，稍後再試。" = "Network or rate service unavailable. Try again later.";
+"編輯…" = "Edit…";
 "編輯分類名稱與圖示" = "Edit category name and icon";
 "縮寫" = "Aliases";
 "縮寫未儲存：每項最多32字、最多8項，總共最多2,000個項目。" = "Aliases were not saved: up to 8 aliases of 32 characters each, for at most 2,000 items.";
 "繁簡" = "Chinese scripts";
 "繁簡、檔名、文件裡的字，都從同一個搜尋框開始。" = "Chinese scripts, filenames and words inside documents—all from one search box.";
+"繁簡中文搜尋" = "Traditional/Simplified Chinese search";
+"繁簡互通" = "Traditional ↔ Simplified";
 "繁簡與 App 首字母，都能比對原始名稱。" = "Chinese scripts and app initials can match the original name.";
 "繁簡都找得到" = "Search across Chinese scripts";
 "繼續" = "Continue";
@@ -883,11 +936,15 @@
 "華氏（°F）" = "Fahrenheit (°F)";
 "藍牙" = "Bluetooth";
 "行事曆" = "Calendar";
+"行事曆已連接" = "Calendar connected";
 "行事曆排序" = "Calendar sort";
+"行事曆讀取失敗" = "Could not read Calendar";
+"行程" = "Events";
 "行程、提醒與鬧鐘指令" = "Events, reminders and alarms";
 "行程提醒" = "Events & Reminders";
 "行程時長必須大於 0，且不超過 7 天。" = "Event duration must be positive and no more than 7 days.";
 "行程與提醒：輸入 cal／行事曆或提醒／rem，按 Tab 後輸入時間和事項。Return 進入確認預覽，按「確認建立」或 ⌘Return 才寫入。行程可選擇 Han 預設行事曆及當次目的地；提醒使用系統預設清單。系統鬧鐘仍按 Return 建立，首次需連接內附捷徑。" = "Events and reminders: type cal/calendar or rem/reminder, press Tab, then enter a time and task. Return opens review; Confirm creation or ⌘Return saves it. Choose a Han default or a per-event calendar. Reminders use the system default list. Clock alarms still use Return and require the bundled shortcut once.";
+"行程與鬧鐘" = "Events and alarms";
 "複製內容" = "Copy content";
 "複製命中段落" = "Copy Matching Passage";
 "複製檔名" = "Copy Filename";
@@ -897,14 +954,18 @@
 "西元 %@ 年" = "AD %@";
 "西元 %@ 年 %@ 月" = "AD %@, month %@";
 "西元 %@ 年 %@ 月 %@ 日" = "AD %@, month %@, day %@";
+"要記錄剪貼板文字嗎？" = "Remember copied text?";
+"要連接%@嗎？" = "Connect %@?";
 "觸控式軌跡板" = "Trackpad";
 "計算" = "Calculate";
 "計算、每日匯率、翻譯，以及預覽後建立行程與提醒。" = "Calculate, convert currencies with daily rates, translate, and preview events or reminders before creating them.";
 "計算機 → ji suan ji → jsj。也支援完整拼音 jisuanji；右鍵點結果可自訂縮寫。" = "計算機 → ji suan ji → jsj. Full Pinyin jisuanji also works. Right-click a result to customize aliases.";
 "計算機 → ㄐㄧˋ ㄙㄨㄢˋ ㄐㄧ → ㄐㄙㄐ。也支援完整注音；右鍵點結果可自訂縮寫。" = "計算機 → ㄐㄧˋ ㄙㄨㄢˋ ㄐㄧ → ㄐㄙㄐ. Full Zhuyin also works. Right-click a result to customize aliases.";
 "記得什麼，就搜什麼。" = "Search what you remember.";
+"記錄" = "History";
 "記錄剪貼板文字" = "Remember clipboard text";
 "記錄預設關閉；啟用後只保留本次執行期間的文字。" = "History is off by default and only retained during this session.";
+"設定" = "Set up";
 "設定30分鐘後的鬧鐘\n提醒我明天上午9點交報告\n明天下午3點開會30分鐘" = "Chinese command examples:\n設定30分鐘後的鬧鐘 (alarm in 30 minutes)\n提醒我明天上午9點交報告 (reminder tomorrow at 9am)\n明天下午3點開會30分鐘 (30-minute event tomorrow at 3pm)";
 "設定…" = "Settings…";
 "設定快捷鍵" = "Set shortcut";
@@ -920,10 +981,13 @@
 "語言已安裝，但翻譯暫時無法完成。請稍後重試。" = "Languages are installed, but translation could not finish. Try again later.";
 "語言已準備完成：%@。之後會在搜尋結果上方自動翻譯。" = "Languages ready: %@. Future translations appear above search results.";
 "語言與地區" = "Language & Region";
+"說明" = "Help";
 "請先核對系統時鐘" = "Check Apple Clock first";
 "請先用密碼開啟 PDF，另存可讀取的副本，再更新索引。" = "Unlock the PDF and save a readable copy, then update the index.";
 "請到「資料來源」集中連接備忘錄、聯絡人、行事曆、提醒事項等。授權由 macOS 管理；「全部重新讀取」只更新已連接來源。" = "Connect Notes, Contacts, Calendar, Reminders and other apps in Data Sources. macOS manages permissions. Reload All updates connected sources only.";
 "請加上明確時間，才能設定時長或提前通知。" = "Add a specific time to set a duration or advance notification.";
+"請在「隱私權與安全性」的「行事曆」中，允許 Spotlight Han 完整存取。回到 App 後會自動連接。" = "In Privacy & Security → Calendars, give Spotlight Han full access. Calendar will connect when you return.";
+"請在「隱私權與安全性」的剪貼板設定中允許 Spotlight Han，再複製一段文字。" = "Allow Spotlight Han in Privacy & Security → Pasteboard, then copy some text.";
 "請在系統視窗按「加入捷徑」，完成後回到 App 會自動檢查；只需一次。" = "Choose Add Shortcut in the system window, then return to Han. Setup is needed only once.";
 "請指定每月 1 到 31 號，例如「每月5號提醒繳房租」。" = "Specify a day from 1 to 31, such as 每月5號提醒繳房租 (rent reminder on the 5th).";
 "請指定每週的星期幾，例如「每週三晚上7點上課」。" = "Specify a weekday, such as 每週三晚上7點上課 (class every Wednesday at 7 pm).";
@@ -937,6 +1001,7 @@
 "請輸入時間和事項，最多 200 字。" = "Enter a time and task, up to 200 characters.";
 "請輸入至少 1 秒的有效時長；目前仍沿用上次設定。" = "Enter a valid duration of at least 1 second. Your previous setting is still in use.";
 "請選取這個檔案所在的資料夾" = "Choose the folder containing this file";
+"請開啟「系統設定」→「隱私權與安全性」，檢查 Spotlight Han 的權限。" = "Check Spotlight Han permissions in System Settings → Privacy & Security.";
 "讀取 Word、PDF、PPTX、XLSX、文字及圖片；掃描頁與圖片用 Apple Vision 辨識，結果顯示片段與 PDF 頁碼。" = "Reads Word, PDF, PPTX, XLSX, text, and images. Apple Vision recognizes scanned pages and images; results include excerpts and PDF page numbers.";
 "讀取 Word、文字 PDF、PPTX、XLSX 與文字文件。搜尋時會顯示命中的內文片段。" = "Read Word, text PDF, PPTX, XLSX and text documents. Results show matching excerpts.";
 "讀取不完整（部分資料）" = "Incomplete read (partial data)";
@@ -950,7 +1015,9 @@
 "貨幣可輸入 3000tb=rmb、3000tb rmb、nt3000 = rmb。只輸入 3000tb 或 3000台幣，會顯示下方選取的目標；也可明寫 3000tb=rmb,usd,jpy。參考匯率每日更新，結果標示資料時間及過期快取，非銀行成交價。" = "Try 3000tb rmb or nt3000 = rmb. Enter 3000tb to see your selected default currencies, or specify 3000tb=rmb,usd,jpy. Daily reference rates show their timestamp and stale cache status; they are not bank transaction rates.";
 "資料來源" = "Data Sources";
 "資料來源仍在連接中，請稍後再建立。" = "A data source is still connecting. Please try again shortly.";
+"資料只在本機搜尋，不會上傳或修改。" = "Data is searched on this Mac only, never uploaded or changed.";
 "資料只留在本次執行的記憶體；搜尋不修改或上傳；只有你確認新增指令時才寫入行事曆、提醒事項或系統時鐘。系統授權由你確認。移除來源會清除 App 內的搜尋副本；撤銷系統授權請至系統設定。" = "Search copies stay in memory and are not uploaded. Only confirmed creation commands write to Calendar, Reminders or Clock. You approve system permissions. Removing a source clears its search copy; revoke permissions in System Settings.";
+"資料夾" = "Folders";
 "資料夾全文索引只留在記憶體，結束 App 後需重新加入。掃描文件尚未提供 OCR。" = "Content indexing stays in memory. Add folders again after quitting. OCR is not available.";
 "資料夾授權" = "Folder access";
 "資料夾授權說明" = "About folder permissions";
@@ -971,10 +1038,13 @@
 "輸入「計算機」的拼音首字母 jsj，也能找到 App。" = "Type jsj, the Pinyin initials of 計算機, to find the Calculator app.";
 "輸入「設定30分鐘後的鬧鐘」，先預覽時間，按 Return 交給系統時鐘新增。" = "Type a Chinese alarm command, review the time, then press Return to create it in Apple Clock.";
 "輸入後先看解析結果，再按 Return 檢查預覽。" = "Check the parsed result, then press Return to review.";
+"輸入拼音首字母就能開啟 App。" = "Type pinyin initials to open an app.";
 "輸入時間和事項" = "Enter a time and task";
 "輸入時間和事項…" = "Enter a time and task…";
 "輸入繁體「會議記錄」，也能找到簡體檔名。" = "Type Traditional Chinese 會議記錄 to find a filename in Simplified Chinese.";
+"輸入繁體，也能找到簡體檔名。" = "Type Traditional Chinese, find Simplified filenames.";
 "輸入自然語言時間與事項，再按 Return 看預覽。提醒也可用 rem；系統鬧鐘需先連接時鐘捷徑。" = "Enter a time and task in natural language, then press Return to preview. Use rem for reminders. System alarms require the Clock companion shortcut.";
+"輸入行程名稱、地點或備註，搜尋前後各一年的行程。" = "Enter an event name, location or note to search the past and next year.";
 "輸入關鍵字，繁體與簡體一起比對。" = "Type a keyword to match Traditional and Simplified Chinese.";
 "辭典" = "Dictionary";
 "農曆日期尚未支援，請改用國曆日期。" = "Lunar calendar dates are not supported yet. Use a Gregorian date.";
@@ -988,6 +1058,7 @@
 "連接%@" = "Connect %@";
 "連接備忘錄與行事曆等來源" = "Connect Notes, Calendar and other sources";
 "連接失敗：%@ 可檢查系統設定 → 隱私權與安全性。" = "Could not connect: %@ Check System Settings > Privacy & Security.";
+"連接常用的 App" = "Connect the apps you use";
 "連接系統時鐘" = "Connect Apple Clock";
 "進行中" = "Ongoing";
 "進階" = "Advanced";
@@ -996,6 +1067,7 @@
 "選取資料夾後，可搜尋 Word、文字 PDF、PPTX、Excel 內文與命中片段。" = "Choose folders to search Word, text PDF, PPTX and Excel contents, with matching excerpts.";
 "選擇下載、文件、影片等常用位置。" = "Choose frequently used locations such as Downloads, Documents or Movies.";
 "選擇你想搜尋的範圍" = "Choose where to search";
+"選擇其他資料夾…" = "Choose other folders…";
 "選擇怎麼叫出 Han，以及下次開啟時要接續什麼。" = "Choose how to open Han and what to resume next time.";
 "選擇搜尋資料夾…" = "Choose search folders…";
 "選擇文件範圍…" = "Choose document folders…";
@@ -1003,9 +1075,11 @@
 "選擇檔名搜尋範圍…" = "Choose filename folders…";
 "選擇要保存在本機搜尋索引的文件資料夾。只讀取支援的文字文件，不複製原始檔；可一次選擇多個資料夾。" = "Select document folders for the persistent local search index. Only supported document text is read; originals are not copied. You can select multiple folders.";
 "選擇要搜尋的文件與圖片資料夾，可一次多選。文字及 OCR 索引只保存在本機；iCloud 僅讀已下載檔案，不自動下載。" = "Select document/image folders; multiple selection is supported. Text/OCR indexes stay on this Mac. Only downloaded iCloud files are read; no automatic downloads.";
+"選擇要搜尋的資料夾" = "Choose folders to search";
 "選擇資料夾…" = "Choose folders…";
 "選擇資料夾後才開始索引；iCloud 只處理已下載的檔案。" = "Indexing starts after you choose folders. Only downloaded iCloud files are processed.";
 "還沒設定的項目不影響 App、計算與系統設定搜尋。之後可從「更新與關於」重看引導。" = "Unconfigured features do not block app, calculator or system settings search. Replay this guide from Updates & About.";
+"還沒設定的項目，隨時可以回來補上。" = "Anything you skipped can be set up later.";
 "部分搜尋範圍需要重新授權，請到搜尋範圍重新選擇。" = "Some folders need access again. Reselect them in Search folders.";
 "部分資料讀取於：%@" = "Partial data read: %@";
 "郵件" = "Mail";
@@ -1032,6 +1106,7 @@
 "開啟 Spotlight 快捷鍵開關" = "Open Spotlight shortcuts";
 "開啟 Spotlight 補充（混合搜尋）" = "Enable Spotlight supplement (hybrid search)";
 "開啟工作保護" = "Enable work protection";
+"開啟搜尋" = "Open search";
 "開啟時的行為" = "When reopening";
 "開啟時鐘" = "Open Clock";
 "開啟系統登入項目" = "Open Login Items";
@@ -1042,18 +1117,24 @@
 "開始使用" = "Start searching";
 "開始搜尋" = "Start searching";
 "開始時" = "At start";
+"開始設定" = "Get started";
 "開會 · 明天 15:00–15:30" = "Meeting · Tomorrow 15:00–15:30";
 "開發工具" = "Development";
 "開發測試版在重新編譯或重新簽章後，macOS 仍可能要求重新授權；正式發行需要固定的開發者簽章。" = "Development builds may require permission again after rebuilding or signing. Stable distribution needs a consistent developer signature.";
 "關於" = "About";
+"關閉並清除" = "Turn off and clear";
 "限定上週修改" = "Modified last week";
+"隨時叫出 Han" = "Bring up Han anytime";
 "隱私與安全性" = "Privacy & Security";
 "雙欄預覽" = "Side-by-side preview";
 "雲端檔案尚未下載" = "Cloud file has not been downloaded";
 "雲端與遠端" = "Cloud and remote access";
 "電池且閒置：低速背景 OCR" = "On battery and idle: slower background OCR";
 "電源與閒置" = "Power and idle time";
+"需要授權" = "Permission required";
+"需要授權才能搜尋%@" = "Permission required to search %@";
 "需要授權（仍顯示舊資料）" = "Permission required (showing old data)";
+"需要重新授權" = "Needs permission again";
 "需要重新授權，請按「重新讀取」；啟動時不會自動彈出授權視窗。" = "Permission is needed. Choose Reload; startup will not automatically ask again.";
 "需要重新授權；背景更新已暫停，請主動按連接。" = "Permission is required again. Background refresh is paused; choose Connect to continue.";
 "音樂" = "Music";
@@ -1070,6 +1151,7 @@
 "預設只在接電時 OCR：使用中降低頻率，閒置 90 秒後加快；低耗電模式或溫度升高時等待。條件改善後約 30 秒內自動續讀，不阻止 Mac 睡眠。" = "By default, OCR runs only on external power: slower while in use and faster after 90 seconds idle. Low Power Mode or elevated temperatures defer OCR. It resumes within about 30 seconds when conditions improve and never prevents sleep.";
 "預設接電才辨識；使用中降速，閒置 90 秒後加快。低耗電模式或溫度升高時先等待。" = "OCR uses external power by default: slower while in use, faster after 90 seconds idle. Low Power Mode or elevated temperatures defer it.";
 "預設換算目標（至少選一種，可多選）" = "Default target currencies (choose at least one)";
+"預設換算貨幣" = "Default currencies";
 "預設搜尋頁" = "Default search page";
 "預設關閉。啟用後只在記憶體保留最近 50 筆、每筆最多 2,000 字；略過標示為隱藏／暫存的內容及常見密碼管理器。其他 App 未標示的敏感文字仍可能被記錄。" = "Off by default. Stores the latest 50 text entries in memory, up to 2,000 characters each. Skips marked hidden or temporary content and common password managers. Unmarked sensitive text may still be captured.";
 "預設關閉。補充結果受 macOS 系統索引與權限限制；不會把未選的文件加入 Han 索引。" = "Off by default. Supplementary results depend on macOS indexing and permissions. Unselected documents are not added to the Han index.";
@@ -1091,4 +1173,6 @@
 "首次集中選擇搜尋範圍，之後使用已保存的資料夾書籤；不會在啟動時自動探查未選的下載或文件資料夾。選擇使用者資料夾可涵蓋下載、影片、文件。只讀取檔名、不依賴 Spotlight，更新間隔至少 30 秒。" = "Choose folders once to save access. Unselected protected folders are not scanned. Choosing your home folder indexes Downloads, Movies and Documents. Filename indexing is independent of Spotlight and refreshes at intervals of at least 30 seconds.";
 "首次需準備語言 · 選取後 ↵ 開啟語言設定 · 下方照常搜尋" = "Prepare languages once · Select and press ↵ for setup · Search continues below";
 "鬧鐘" = "Alarms";
+"點一下即可連接，之後也能在設定裡調整。" = "Click to connect. You can change this later in Settings.";
+"點一下連接" = "Click to connect";
 "；空間或掃描範圍達限，尚有文件未收錄" = "; storage or scan limit reached, some files are not indexed";

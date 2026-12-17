@@ -5,7 +5,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var store: SearchStore
     var body: some View {
         Form {
-            Section(L.text("一般")) {
+            Section {
                 Picker(L.text("介面語言"), selection: $store.interfaceLanguage) {
                     ForEach(InterfaceLanguage.allCases) { language in Text(language.title).tag(language) }
                 }
@@ -13,6 +13,8 @@ struct GeneralSettingsView: View {
                 Toggle(L.text("柔和過渡動畫"), isOn: $store.motionEnabled)
             }
             SearchReopenSettingsView(store: store)
-        }.formStyle(.grouped)
+        }
+        .formStyle(.grouped)
+        .hanFormAnimation(store.motionEnabled, value: store.reopenBehavior)
     }
 }

@@ -7,6 +7,7 @@ import HanSearchCore
 struct SourceRefreshChecks {
     @MainActor static func main() async throws {
         try await checkConnectionFlow()
+        try await checkCalendarRecovery()
         let suite = "HanSourceRefreshChecks.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -14,7 +15,7 @@ struct SourceRefreshChecks {
         var calls: [SearchMode: Int] = [:]
         var pending: [SearchMode: CheckedContinuation<PersonalLoad, Error>] = [:]
         var allowed = true
-        let store = SearchStore(loadSources: false, fileAccess: FileAccessBookmarks(defaults: defaults), taskPreferences: defaults, sourcePreferences: defaults, sourceAccessCheck: { _ in allowed }, eventSourceLoader: { source in
+        let store = SearchStore(loadSources: false, fileAccess: FileAccessBookmarks(defaults: defaults), taskPreferences: defaults, sourcePreferences: defaults, sourceAccessCheck: { _ in allowed }, sourcePermissionFailure: { SourceAccessFailure(source: $0.rawValue, status: .denied) }, eventSourceLoader: { source in
             calls[source, default: 0] += 1
             return try await withCheckedThrowingContinuation { pending[source] = $0 }
         }, eventCalendarLoader: { [] }, contentSearcher: { _, _ in SearchResponse(items: []) })
@@ -135,6 +136,10 @@ struct SourceRefreshChecks {
         precondition(dismissals == 1)
 
         store.mode = .clipboard; store.query = ""
+        precondition(!store.clipboardEnabled)
+        store.rememberClipboardText("before consent")
+        precondition(!store.hasClipboardHistory)
+        store.clipboardEnabled = true
         store.rememberClipboardText("first"); store.rememberClipboardText("second"); store.search()
         let firstID = store.quickResults.last!.id
         store.selection = firstID
@@ -144,10 +149,64 @@ struct SourceRefreshChecks {
         store.rememberClipboardText("first")
         try await wait { store.quickResults.first?.id == firstID }
         precondition(store.quickResults.count == 3)
+        store.clipboardEnabled = false
+        store.rememberClipboardText("after opt-out")
+        precondition(!store.hasClipboardHistory && store.quickResults.isEmpty && store.selection == nil)
         changes.cancel()
         store.cancelConnections()
         print("PASS: deferred notifications, concurrent EventKit refresh during Notes/setup, changes during reads, auto-refresh switch, failure backoff, old timestamps, permission loss, quiet search refresh preserving selection/details and near-miss query completion/replacement; fake loaders only, no personal reads or writes")
     }
+    @MainActor private static func checkCalendarRecovery() async throws {
+        let suite = "HanCalendarRecovery.\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
+        var status = EventAccessState.Status.notDetermined
+        var reads = 0, prompts = 0
+        var opened: [URL] = []
+        let store = SearchStore(loadSources: false, fileAccess: FileAccessBookmarks(defaults: preferences),
+            taskPreferences: preferences, sourcePreferences: preferences,
+            sourceAccessCheck: { _ in status == .fullAccess },
+            sourcePermissionFailure: { SourceAccessFailure(source: $0.rawValue, status: status) },
+            sourceAuthorizer: { source in
+                prompts += 1
+                status = .denied
+                throw SourceAccessFailure(source: source.rawValue, status: status)
+            }, eventSourceLoader: { source in
+                precondition(source == .calendar && status == .fullAccess)
+                reads += 1
+                return PersonalLoad(records: [], status: "Connected")
+            }, eventCalendarLoader: { [] }, resultOpener: { opened.append($0); return true })
+        func finish() async throws {
+            for _ in 0..<100 where !store.connecting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(store.connecting.isEmpty)
+        }
+        store.chooseCategory(.calendar)
+        precondition(store.offersSourceSetup && !store.shouldOfferSourcePrivacy(.calendar))
+        store.chooseCategory(.all)
+        precondition(!store.offersSourceSetup && prompts == 0 && opened.isEmpty)
+        store.chooseCategory(.calendar)
+        store.refreshSource(.calendar)
+        try await finish()
+        precondition(store.shouldOfferSourcePrivacy(.calendar) && prompts == 1 && reads == 0)
+        store.disconnect(.calendar)
+        for blocked: EventAccessState.Status in [.restricted, .denied, .writeOnly] {
+            status = blocked
+            precondition(store.offersSourceSetup && store.shouldOfferSourcePrivacy(.calendar))
+        }
+        store.openSourcePrivacy(.calendar)
+        precondition(opened.last?.query == "Privacy_Calendars")
+        store.reconcileSourcePermissions()
+        precondition(reads == 0 && store.sourceHealth[.calendar]?.permissionStatus == .writeOnly)
+        status = .fullAccess
+        store.reconcileSourcePermissions()
+        store.reconcileSourcePermissions()
+        try await finish()
+        precondition(reads == 1 && prompts == 1 && store.sourceHealth[.calendar]?.phase == .ready && !store.offersSourceSetup)
+        store.openSourcePrivacy(.clipboard)
+        precondition(opened.last?.query == "Privacy_Pasteboard" && !store.clipboardEnabled)
+        print("PASS: opt-in, decline, restricted and write-only Calendar, Settings return, single silent reload and clipboard settings")
+    }
+
     @MainActor private static func checkConnectionFlow() async throws {
         let suite = "HanConsentChecks.\(UUID().uuidString)"
         let preferences = UserDefaults(suiteName: suite)!
@@ -158,6 +217,7 @@ struct SourceRefreshChecks {
         var began = 0, completed: [Bool] = []
         let store = SearchStore(loadSources: false, fileAccess: FileAccessBookmarks(defaults: preferences), taskPreferences: preferences, sourcePreferences: preferences,
             sourceAccessCheck: { allowed.contains($0) },
+            sourcePermissionFailure: { SourceAccessFailure(source: $0.rawValue, status: .notDetermined) },
             sourceAuthorizer: { source in
                 precondition(answers.isEmpty, "Native prompts must never overlap")
                 requested.append(source)

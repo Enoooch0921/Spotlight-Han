@@ -21,13 +21,7 @@ struct CommonSearchFoldersView: View {
             HStack {
                 Button(L.text("確認並授權常用資料夾…")) { store.chooseCommonSearchFolders(selected) }.disabled(selected.isEmpty || store.indexing || store.catalogRefreshing)
                 Button(L.text("加入 iCloud Drive…")) { store.chooseFolder() }.disabled(store.indexing)
-            }
-            if compact {
-                Text(L.text("選擇資料夾後才開始索引；iCloud 只處理已下載的檔案。"))
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(L.text("iCloud 請在選擇視窗側欄選取；僅在雲端的檔案不會自動下載。照片圖庫套件不掃描，請選擇匯出的圖片資料夾。"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .help(L.text("iCloud 請在選擇視窗側欄選取；僅在雲端的檔案不會自動下載。照片圖庫套件不掃描，請選擇匯出的圖片資料夾。"))
             }
         }
     }

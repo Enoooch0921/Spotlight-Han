@@ -61,6 +61,41 @@ struct SourceHealthView: View {
     }
 }
 
+struct SourceConnectionButton: View {
+    @ObservedObject var store: SearchStore
+    let source: SearchMode
+    var includeName = false
+
+    private var label: String {
+        if source == .alarms { return L.text("檢查連接") }
+        if store.sourceHealth[source] == nil || store.sourceHealth[source]?.phase == .needsPermission {
+            return includeName ? L.format("連接%@", L.text(source.rawValue)) : L.text("連接")
+        }
+        return L.text("重新讀取")
+    }
+    var body: some View {
+        Group {
+            if store.shouldOfferSourcePrivacy(source) {
+                Button(L.text("開啟隱私權設定")) { store.openSourcePrivacy(source) }
+            } else {
+                Button(label) { store.refreshSource(source) }
+            }
+        }
+        .disabled(store.sourceActionDisabled(source))
+    }
+}
+
+extension SearchStore {
+    /// One rule for every connect / re-read control, so tiles and buttons never disagree.
+    func sourceActionDisabled(_ source: SearchMode) -> Bool {
+        connecting.contains(source) || authorizationInFlight || actionInFlight || setupRunning ||
+            (source == .names && catalogRefreshing) || (source == .contents && indexing)
+    }
+    func performSourceAction(_ source: SearchMode) {
+        if shouldOfferSourcePrivacy(source) { openSourcePrivacy(source) } else { refreshSource(source) }
+    }
+}
+
 struct SearchSourceHealthBanner: View {
     @ObservedObject var store: SearchStore
     @Environment(\.colorScheme) private var colorScheme
@@ -78,11 +113,7 @@ struct SearchSourceHealthBanner: View {
                             Text(L.text(source.rawValue)).font(.caption.weight(.semibold)).foregroundStyle(.primary).frame(width: 56, alignment: .leading)
                             SourceHealthView(health: store.sourceHealth[source], now: context.date, compact: compact)
                             Spacer(minLength: 4)
-                            if store.shouldOfferSourcePrivacy(source) {
-                                Button(L.text("開啟隱私權設定")) { store.openSourcePrivacy(source) }.controlSize(.small)
-                            }
-                            Button(L.text(store.sourceHealth[source]?.phase == .needsPermission ? "連接" : "重新讀取")) { store.refreshSource(source) }.controlSize(.small)
-                                .disabled(store.connecting.contains(source) || store.authorizationInFlight || store.actionInFlight || (source == .names && store.catalogRefreshing) || (source == .contents && store.indexing))
+                            SourceConnectionButton(store: store, source: source).controlSize(.small)
                         }
                     }
                     PendingSourceConnectionsButton(store: store).controlSize(.small)
@@ -118,5 +149,47 @@ struct PendingSourceConnectionsButton: View {
                 .help(sources.map { L.text($0.rawValue) }.joined(separator: "、"))
                 .disabled(store.setupRunning || store.authorizationInFlight || store.actionInFlight)
         }
+    }
+}
+
+struct SourceInvitation: View {
+    @ObservedObject var store: SearchStore
+    let refocus: () -> Void
+
+    private var title: String {
+        if store.mode == .clipboard { return L.text("要記錄剪貼板文字嗎？") }
+        let name = L.text(store.mode.rawValue)
+        return L.format(store.shouldOfferSourcePrivacy(store.mode) ? "需要授權才能搜尋%@" : "要連接%@嗎？", name)
+    }
+
+    private var explanation: String {
+        if store.mode == .clipboard {
+            return "只記錄啟用後新複製的文字，最多 50 筆，僅存於本機記憶體。關閉或結束 App 就會清空。未標記的敏感文字也可能被記錄。"
+        }
+        if store.mode == .calendar {
+            if let restriction = store.calendarRestriction {
+                return restriction.status == .restricted ? restriction.localizedDescription :
+                    "請在「隱私權與安全性」的「行事曆」中，允許 Spotlight Han 完整存取。回到 App 後會自動連接。"
+            }
+            return "搜尋前後各一年的行程、地點與備註。macOS 需要完整存取權，搜尋不會修改行程。"
+        }
+        return store.personalStatus[store.mode] ?? SourceSettingsView.scope(store.mode)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Label(title, systemImage: store.mode == .clipboard ? "doc.on.clipboard" : store.mode == .calendar ? "calendar" : "link")
+                .font(.system(size: 15, weight: .semibold))
+            Text(L.text(explanation)).font(.callout).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 510)
+            HStack(spacing: 10) {
+                Button(L.text("稍後再說")) { store.chooseCategory(.all); refocus() }.buttonStyle(.bordered)
+                if store.mode == .clipboard {
+                    Button(L.text("本次啟用")) { store.clipboardEnabled = true; refocus() }.buttonStyle(.borderedProminent)
+                } else {
+                    SourceConnectionButton(store: store, source: store.mode, includeName: true).buttonStyle(.borderedProminent)
+                }
+            }
+        }.padding(.horizontal, 24)
     }
 }

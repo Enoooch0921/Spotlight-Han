@@ -3,16 +3,29 @@ import AppKit
 @MainActor
 final class ClipboardHistory {
     private var timer: Timer?
-    private var changeCount = NSPasteboard.general.changeCount
+    private var changeCount = 0
+    private var denied = false
+    var accessChanged: ((Bool) -> Void)?
     var changed: ((String) -> Void)?
     func start() {
         stop()
-        changeCount = NSPasteboard.general.changeCount
+        let pasteboard = NSPasteboard.general
+        changeCount = pasteboard.changeCount
+        checkAccess(pasteboard)
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
     }
-    func stop() { timer?.invalidate(); timer = nil }
+    func stop() { timer?.invalidate(); timer = nil; denied = false }
+    private func checkAccess(_ pasteboard: NSPasteboard) {
+        guard #available(macOS 15.4, *) else { return }
+        let blocked = pasteboard.accessBehavior == .alwaysDeny
+        guard blocked != denied else { return }
+        denied = blocked
+        // Never import text copied before consent or while access was blocked.
+        changeCount = pasteboard.changeCount
+        accessChanged?(blocked)
+    }
     // Fail closed for one-time codes, recognizable tokens and private keys.
     // Plain unmarked text cannot reliably be distinguished from a password.
     nonisolated static func permits(_ text: String) -> Bool {
@@ -28,7 +41,8 @@ final class ClipboardHistory {
     }
     private func poll() {
         let pasteboard = NSPasteboard.general
-        guard pasteboard.changeCount != changeCount else { return }
+        checkAccess(pasteboard)
+        guard !denied, pasteboard.changeCount != changeCount else { return }
         changeCount = pasteboard.changeCount
         let types = pasteboard.types ?? []
         guard !types.contains(where: { $0.rawValue.lowercased().contains("password") }),
