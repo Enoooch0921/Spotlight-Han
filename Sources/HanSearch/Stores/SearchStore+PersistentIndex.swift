@@ -25,6 +25,19 @@ extension SearchStore {
         do { try addDocumentRoots(panel.urls) }
         catch { indexNotice = "無法保存文件資料夾授權：" + error.localizedDescription }
     }
+    /// Adds any folders to both the filename and document indexes in one step.
+    func chooseSearchFolders() {
+        guard !indexing, !catalogRefreshing else { return }
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+        panel.prompt = L.text("允許並建立索引")
+        panel.message = L.text("選擇要搜尋的文件與圖片資料夾，可一次多選。文字及 OCR 索引只保存在本機；iCloud 僅讀已下載檔案，不自動下載。")
+        guard panel.runModal() == .OK else { return }
+        do {
+            try addDocumentRoots(panel.urls)
+            addAuthorizedCatalogRoots(panel.urls)
+        } catch { indexNotice = "無法保存文件資料夾授權：" + error.localizedDescription }
+    }
     func chooseCommonSearchFolders(_ selected: Set<CommonSearchFolder>) {
         guard !indexing, !catalogRefreshing, !selected.isEmpty else { return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true

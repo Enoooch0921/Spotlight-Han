@@ -24,7 +24,7 @@ struct SearchRetentionEditor: View {
                         amount = $0
                         if let value = parsedSeconds($0) { store.reopenRetention = value }
                     }))
-                        .textFieldStyle(.roundedBorder).frame(width: 85)
+                        .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 85)
                         .multilineTextAlignment(.trailing)
                         .accessibilityLabel(L.text("自訂保留時長"))
                     Picker(L.text("時間單位"), selection: $secondsPerUnit) {

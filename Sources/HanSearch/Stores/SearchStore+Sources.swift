@@ -2,28 +2,53 @@ import AppKit
 import HanSearchCore
 
 extension SearchStore {
+    var offersSourceSetup: Bool {
+        guard Self.personalPermissionSources.contains(mode) || mode == .shortcuts else { return false }
+        return sourceHealth[mode] == nil || sourceHealth[mode]?.phase == .needsPermission
+    }
+    var showsCalendarSort: Bool {
+        (mode == .calendar && !offersSourceSetup) || (mode == .all && allQuickResults.contains { $0.id.hasPrefix("quick:event:") })
+    }
     func openSourcePrivacy(_ source: SearchMode) {
         let anchor: String
         switch source {
-        case .calendar: anchor = "Privacy_Calendars"
+        case .clipboard: anchor = "Privacy_Pasteboard"
+        case .calendar:
+            anchor = "Privacy_Calendars"
+            // A previous denial may predate this launch. Remember the user's explicit
+            // connection attempt so returning from Settings can complete it.
+            if sourceHealth[source] == nil {
+                let failure = sourcePermissionFailure(source)
+                sourceHealth[source, default: SourceHealth()].recordFailure(failure, at: Date())
+                personalStatus[source] = failure.localizedDescription
+            }
         case .reminders: anchor = "Privacy_Reminders"
         case .contacts: anchor = "Privacy_Contacts"
         case .notes, .mail: anchor = "Privacy_Automation"
         default: anchor = ""
         }
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + anchor) else { return }
-        NSWorkspace.shared.open(url)
+        if !resultOpener(url) {
+            notice = "請開啟「系統設定」→「隱私權與安全性」，檢查 Spotlight Han 的權限。"
+        }
+    }
+    var calendarRestriction: SourceAccessFailure? {
+        let failure = sourcePermissionFailure(.calendar)
+        return SourceHealth(phase: .needsPermission, permissionStatus: failure.status).offersPrivacySettings ? failure : nil
     }
     func shouldOfferSourcePrivacy(_ source: SearchMode) -> Bool {
-        guard sourceHealth[source]?.phase == .needsPermission, !sourceAccessCheck(source) else { return false }
-        let current = PersonalSources.permissionFailure(source)
-        return SourceHealth(phase: .needsPermission, permissionStatus: current.status).offersPrivacySettings
+        if source == .calendar, sourceHealth[source] == nil { return calendarRestriction != nil }
+        return sourceHealth[source]?.offersPrivacySettings == true
     }
     func reconcileSourcePermissions() {
         guard !authorizationInFlight, !actionInFlight else { return }
         for source in [SearchMode.contacts, .calendar, .reminders, .notes, .mail] where sourceHealth[source]?.phase == .needsPermission && !connecting.contains(source) {
             if sourceAccessCheck(source) { enqueueSource(source, allowPrompt: false) }
-            else { sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status }
+            else {
+                let failure = sourcePermissionFailure(source)
+                sourceHealth[source]?.permissionStatus = failure.status
+                personalStatus[source] = failure.localizedDescription
+            }
         }
     }
     func refreshSource(_ source: SearchMode) {
@@ -82,7 +107,7 @@ extension SearchStore {
             if sourceAccessCheck(source) {
                 enqueueSource(source, allowPrompt: false)
             } else {
-                let failure = PersonalSources.permissionFailure(source)
+                let failure = sourcePermissionFailure(source)
                 sourceHealth[source, default: SourceHealth()].recordFailure(failure, at: Date())
                 personalStatus[source] = failure.localizedDescription
             }
@@ -109,7 +134,7 @@ extension SearchStore {
             guard health.shouldRefresh(at: now, interval: interval, force: health.invalidated) else { continue }
             guard sourceAccessCheck(source) else {
                 sourceHealth[source]?.phase = .needsPermission
-                sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status
+                sourceHealth[source]?.permissionStatus = sourcePermissionFailure(source).status
                 purgeRecords(for: source)
                 personalStatus[source] = "需要重新授權；背景更新已暫停，請主動按連接。"
                 continue
@@ -251,11 +276,8 @@ extension SearchStore {
         } }
         do {
             if !sourceAccessCheck(source) {
-                guard allowPrompt else {
-                    personalStatus[source] = PersonalSources.permissionFailure(source).localizedDescription
-                    sourceHealth[source, default: SourceHealth()].phase = .needsPermission
-                    sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status; return
-                }
+                guard allowPrompt else { throw sourcePermissionFailure(source) }
+                if source == .calendar, let restriction = calendarRestriction { throw restriction }
                 sourceHealth[source, default: SourceHealth()].phase = .authorizing
                 awaitingAnswer = true
                 if !sourceOwnsAuthorization {

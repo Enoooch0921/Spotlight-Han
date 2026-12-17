@@ -243,7 +243,10 @@ final class SearchStore: ObservableObject {
     @Published var calendarSelectionError = ""
     var settingsPresented = false
     var helpPresented = false
-    @Published var clipboardEnabled = false { didSet { updateClipboard() } }
+    @Published var clipboardEnabled = false {
+        didSet { if oldValue != clipboardEnabled { updateClipboard() } }
+    }
+    @Published private(set) var clipboardAccessDenied = false
     var onLayoutChanged: (() -> Void)?
     var onCategoryChanged: (() -> Void)?
     // Only explicit, empty-query category switches know the target height
@@ -270,7 +273,7 @@ final class SearchStore: ObservableObject {
     var notesReadState: NotesReadState?
     var eventWorkers: [SearchMode: Task<Void, Never>] = [:]
     var eventWorkerTokens: [SearchMode: UUID] = [:]
-    private let resultOpener: (URL) -> Bool
+    let resultOpener: (URL) -> Bool
     private let noteOpener: @Sendable (String) async throws -> Void
     private let contentSearcher: (@Sendable (String, ProcessCancellation) -> SearchResponse)?
     let documentPreviewLoader: @Sendable (URL, String) async -> DocumentPreview
@@ -279,6 +282,7 @@ final class SearchStore: ObservableObject {
     var cachedGlobalContents: [SearchItem] = []
     let sourcePreferences: UserDefaults
     let sourceAccessCheck: @MainActor (SearchMode) -> Bool
+    let sourcePermissionFailure: @MainActor (SearchMode) -> SourceAccessFailure
     let sourceAuthorizer: @MainActor (SearchMode) async throws -> Void
     let eventSourceLoader: @MainActor (SearchMode) async throws -> PersonalLoad
     let fileAccess: FileAccessBookmarks
@@ -309,6 +313,7 @@ final class SearchStore: ObservableObject {
     init(loadSources: Bool = true, fileAccess: FileAccessBookmarks? = nil,
          taskPreferences: UserDefaults = .standard, sourcePreferences: UserDefaults = .standard,
          sourceAccessCheck: @escaping @MainActor (SearchMode) -> Bool = { PersonalSources.isAuthorized($0) },
+         sourcePermissionFailure: @escaping @MainActor (SearchMode) -> SourceAccessFailure = { PersonalSources.permissionFailure($0) },
          sourceAuthorizer: @escaping @MainActor (SearchMode) async throws -> Void = { try await PersonalSources.authorize($0) },
          eventSourceLoader: @escaping @MainActor (SearchMode) async throws -> PersonalLoad = { source in
              source == .calendar ? try await PersonalSources.calendar() : try await PersonalSources.reminders()
@@ -358,6 +363,7 @@ final class SearchStore: ObservableObject {
         }
         self.fileAccess = fileAccess ?? FileAccessBookmarks()
         self.taskWriter = taskWriter
+        self.sourcePermissionFailure = sourcePermissionFailure
         self.sourcePreferences = sourcePreferences; self.sourceAccessCheck = sourceAccessCheck; self.sourceAuthorizer = sourceAuthorizer; self.eventSourceLoader = eventSourceLoader
         self.autoRefreshEnabled = sourcePreferences.object(forKey: "autoRefreshSources.v1") as? Bool ?? true
         self.taskPreferences = taskPreferences; self.eventCalendarLoader = eventCalendarLoader
@@ -431,6 +437,7 @@ final class SearchStore: ObservableObject {
             catalogRoots = restored.available; unavailableCatalogRoots = restored.unavailable
         } else { catalogRoots = allowed }
         saveCatalogRoots()
+        clipboard.accessChanged = { [weak self] denied in self?.clipboardAccessDenied = denied }
         clipboard.changed = { [weak self] value in self?.rememberClipboardText(value) }
         Task { restoreConnectedSources() }
         Task {
@@ -717,14 +724,24 @@ final class SearchStore: ObservableObject {
         onLayoutChanged?()
     }
     func rememberClipboardText(_ value: String) {
-        guard ClipboardHistory.permits(value) else { return }
+        guard clipboardEnabled, !clipboardAccessDenied, ClipboardHistory.permits(value) else { return }
         let existing = clips.firstIndex { $0.text == value }
         let clip = existing.map { clips.remove(at: $0) } ?? Clip(text: value)
         clips.insert(clip, at: 0)
         if clips.count > 50 { clips.removeLast() }
         if mode == .clipboard { refreshSearchResults() }
     }
-    private func updateClipboard() { if clipboardEnabled { clipboard.start() } else { clipboard.stop(); clearClipboard(); return }; search() }
+    private func updateClipboard() {
+        if clipboardEnabled {
+            // Only a live store has a pasteboard consumer. Isolated stores never poll the system.
+            if clipboard.changed != nil { clipboard.start() }
+            search()
+        } else {
+            clipboard.stop()
+            clipboardAccessDenied = false
+            clearClipboard()
+        }
+    }
     func clearClipboard() {
         clips = []
         if mode == .clipboard { quickResults = []; details = nil; selection = nil }

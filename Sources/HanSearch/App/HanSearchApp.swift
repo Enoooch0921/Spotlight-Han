@@ -12,7 +12,7 @@ struct HanSearchApp: App {
         MenuBarExtra("Spotlight Han", systemImage: "magnifyingglass") {
             HanMenuView(store: delegate.store, open: { delegate.showSearch() })
         }
-        Settings { SettingsView(store: delegate.store).frame(minWidth: 820, idealWidth: 880, minHeight: 600, idealHeight: 680) }
+        Settings { SettingsView(store: delegate.store).frame(minWidth: 700, idealWidth: 760, minHeight: 520, idealHeight: 600) }
         usageGuide
     }
     private var usageGuide: some Scene {
@@ -28,13 +28,17 @@ private struct HanMenuView: View {
     let open: () -> Void
     var body: some View {
         Group {
-            Button(L.text("開啟 Spotlight Han"), action: open)
-            Button(L.text("檢查這個檔案…")) { open(); store.chooseDiagnosticFile() }
-            SettingsEntryButton(store: store) { Text(L.text("設定與資料來源…")) }
-            Button(L.text("使用說明…")) { openWindow(id: "usage-guide") }
-            Button(L.text("新手引導…")) { store.showOnboarding?() }
+            Button(L.text("開啟搜尋") + "    " + store.hotkeyNotice, action: open)
+            SettingsEntryButton(store: store) { Text(L.text("設定…")) }.keyboardShortcut(",")
+            Divider()
+            Menu(L.text("說明")) {
+                Button(L.text("使用說明…")) { openWindow(id: "usage-guide") }
+                Button(L.text("新手引導…")) { store.showOnboarding?() }
+                Button(L.text("檢查檔案能否被搜尋…")) { open(); store.chooseDiagnosticFile() }
+                Divider()
+                Link(L.text("GitHub 專案與原始碼"), destination: URL(string: "https://github.com/Enoooch0921/Spotlight-Han")!)
+            }
             AppUpdateMenu(updater: store.appUpdater)
-            Link(L.text("GitHub 專案與原始碼"), destination: URL(string: "https://github.com/Enoooch0921/Spotlight-Han")!)
             Divider()
             Button(L.text("結束 Spotlight Han")) { NSApp.terminate(nil) }.keyboardShortcut("q")
         }.environment(\.locale, store.interfaceLanguage.locale)
@@ -69,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var authorizationObservation: AnyCancellable?
     private let applicationPresence = ApplicationPresence(application: .shared)
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if let directory = ProcessInfo.processInfo.environment["HANSEARCH_UI_SNAPSHOT"] {
+            UISnapshot.run(store: store, directory: URL(fileURLWithPath: directory)); return
+        }
+        #endif
         synchronizeApplicationPresence()
         // Use the current value after @Published finishes its write. Every exit
         // path (success, denial, timeout, cancel, composer) restores utility mode.
@@ -409,11 +418,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func resultPanelChromeHeight() -> CGFloat {
         var height: CGFloat = 94 // filter/mode bar + footer bar + dividers
         if store.parsedFileQuery.active || store.parsedFileQuery.suggestedWeek != nil { height += 38 }
-        let showsCalendarSort = store.mode == .calendar || (store.mode == .all && store.allQuickResults.contains(where: { $0.id.hasPrefix("quick:event:") }))
-        if store.canSortFileResults || showsCalendarSort { height += 36 }
+        if store.canSortFileResults || store.showsCalendarSort { height += 36 }
         if !store.hotkeyError.isEmpty { height += 42 }
         if store.otherIndexedResultCount > 0 { height += 34 }
-        if !store.parsedFileQuery.active {
+        if !store.parsedFileQuery.active && !store.offersSourceSetup {
             let now = Date()
             let sourceOrder: [SearchMode] = [.names, .contents, .notes, .contacts, .calendar, .reminders, .mail, .shortcuts, .alarms]
             let attention = sourceOrder.filter { store.sourceHealth[$0]?.needsAttention(at: now) == true }

@@ -14,7 +14,7 @@ struct TranslationLanguageSettingsView: View {
         return result
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Group {
             Picker(L.text("來源語言"), selection: $store.translationSource) {
                 Text(L.text("自動偵測")).tag("auto")
                 ForEach(options, id: \.id) { language in Text(language.name).tag(language.id) }
@@ -22,13 +22,11 @@ struct TranslationLanguageSettingsView: View {
             Picker(L.text("目標語言"), selection: $store.translationTarget) {
                 ForEach(options, id: \.id) { language in Text(language.name).tag(language.id) }
             }
-            Text(L.text("翻譯選單列出系統支援的語言；實際翻譯仍需下載所選語言模型。"))
-                .font(.caption).foregroundStyle(.secondary)
             Button(L.text("準備所選翻譯語言…")) {
                 let detected = NLLanguageRecognizer.dominantLanguage(for: store.query)?.rawValue
                 let fallback = store.translationTarget.hasPrefix("en") ? "zh-Hant" : "en"
                 store.prepareTranslation?(store.translationSource == "auto" ? (detected ?? fallback) : store.translationSource)
-            }
+            }.help(L.text("翻譯選單列出系統支援的語言；實際翻譯仍需下載所選語言模型。"))
         }.task(id: store.interfaceLanguage.rawValue) {
             let supported = await LanguageAvailability().supportedLanguages
             var ids = Set(supported.map(\.minimalIdentifier))

@@ -3,34 +3,60 @@ import HanSearchCore
 
 struct OnboardingReadyPage: View {
     @ObservedObject var store: SearchStore
-    let settings: (SettingsPage) -> Void
+    let jump: (OnboardingStep) -> Void
+    @Environment(\.launcherMotionEnabled) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    private var folderCount: Int { Set((store.catalogRoots + store.documentRoots).map(\.path)).count }
+    private var connectedSources: [SearchMode] {
+        [SearchMode.notes, .contacts, .calendar, .reminders, .mail, .shortcuts, .alarms].filter { store.sourceHealth[$0]?.hasSnapshot == true }
+    }
+    private var moves: Bool { HanControlMotion.allowed(motion, reduceMotion) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 16) {
-                OnboardingKey(text: store.hotkeyNotice)
-                Text(L.text("任何時候，按下它就能叫出 Han。"))
-                    .font(.title3.weight(.medium))
-            }.padding(.vertical, 8)
-            GroupBox {
-                VStack(alignment: .leading, spacing: 16) {
-                    summary("預設搜尋頁", value: L.text(store.defaultSearchMode == .apps ? "應用程式" : store.defaultSearchMode.rawValue))
-                    Divider()
-                    summary("檔名搜尋範圍", value: store.catalogRoots.isEmpty ? L.text("尚未選擇，可稍後設定") : L.format("已選 %@ 個資料夾", String(store.catalogRoots.count)))
-                    if !store.catalogRoots.isEmpty { SourceHealthView(health: store.sourceHealth[.names]) }
-                    Divider()
-                    summary("文件全文範圍", value: store.documentRoots.isEmpty ? L.text("尚未選擇，可稍後設定") : L.format("已選 %@ 個資料夾", String(store.documentRoots.count)))
-                    if !store.documentRoots.isEmpty { SourceHealthView(health: store.sourceHealth[.contents]) }
-                }.padding(10)
+        VStack(spacing: 24) {
+            ZStack {
+                Circle().fill(Color.green.opacity(0.14)).frame(width: 84, height: 84)
+                    .scaleEffect(appeared || !moves ? 1 : 0.6)
+                Image(systemName: "checkmark").font(.system(size: 36, weight: .bold)).foregroundStyle(.green)
+                    .scaleEffect(appeared || !moves ? 1 : 0.3)
+                    .opacity(appeared || !moves ? 1 : 0)
             }
-            HStack(alignment: .top, spacing: 28) {
-                OnboardingFeatureLine(title: "先輸入，再按 Return", detail: "方向鍵選取結果，Return 開啟；Escape 收起。", symbol: "return")
-                OnboardingFeatureLine(title: store.habits.enabled ? "選擇會慢慢被記住" : "搜尋習慣由你決定", detail: store.habits.enabled ? "成功開啟的常用結果會逐漸優先，學習紀錄只留在本機。" : "目前已關閉搜尋習慣學習，可在「搜尋與快捷鍵」更改。", symbol: "clock.arrow.circlepath")
+            .padding(.top, 8)
+            VStack(spacing: 8) {
+                Text(L.text(OnboardingStep.ready.heading)).font(.system(size: 30, weight: .semibold))
+                Text(L.text(OnboardingStep.ready.subtitle)).font(.title3).foregroundStyle(.secondary)
             }
-            OnboardingNote(text: "還沒設定的項目不影響 App、計算與系統設定搜尋。之後可從「更新與關於」重看引導。")
-            Button(L.text("檢查資料來源與更新狀態…")) { settings(.sources) }
+            HStack(spacing: 14) {
+                HanKeycaps(text: store.hotkeyNotice, size: 18)
+                Text(L.text("隨時叫出 Han")).font(.title3.weight(.medium))
+            }
+            OnboardingPanel {
+                VStack(spacing: 0) {
+                    item(done: folderCount > 0, title: "資料夾",
+                         value: folderCount > 0 ? L.format("已加入 %@ 個", String(folderCount)) : L.text("尚未選擇"), step: .files)
+                    Divider().padding(.leading, 46)
+                    item(done: !connectedSources.isEmpty, title: "資料來源",
+                         value: connectedSources.isEmpty ? L.text("尚未連接") : connectedSources.map { L.text($0.rawValue) }.joined(separator: "、"),
+                         step: .sources)
+                }.padding(.vertical, 4)
+            }
+            .frame(maxWidth: 520)
+        }
+        .onAppear {
+            withAnimation(moves ? .spring(response: 0.45, dampingFraction: 0.6).delay(0.08) : nil) { appeared = true }
         }
     }
-    private func summary(_ title: String, value: String) -> some View {
-        HStack { Text(L.text(title)).foregroundStyle(.secondary); Spacer(); Text(value).multilineTextAlignment(.trailing) }.font(.callout)
+
+    private func item(done: Bool, title: String, value: String, step: OnboardingStep) -> some View {
+        HStack(spacing: 12) {
+            OnboardingStatusMark(done: done)
+            Text(L.text(title)).font(.body.weight(.medium))
+            Spacer(minLength: 12)
+            Text(value).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            Button(L.text(done ? "更改" : "設定")) { jump(step) }.buttonStyle(.hanQuiet).controlSize(.small)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }

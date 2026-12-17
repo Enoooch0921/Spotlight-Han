@@ -8,16 +8,13 @@ struct SearchReopenSettingsView: View {
             Picker(L.text("開啟時的行為"), selection: $store.reopenBehavior) {
                 ForEach(SearchReopenBehavior.allCases, id: \.rawValue) { behavior in Text(L.text(behavior.title)).tag(behavior) }
             }
+            .help(L.text(explanation))
             if store.reopenBehavior == .timed {
                 SearchRetentionEditor(store: store)
             }
             Picker(L.text("預設搜尋頁"), selection: $store.defaultSearchMode) {
                 ForEach(SearchMode.allCases, id: \.rawValue) { mode in Text(L.text(mode == .apps ? "應用程式" : mode.rawValue)).tag(mode) }
             }
-            Text(L.text(explanation))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(L.text("上次搜尋僅在本次執行期間保留；重新啟動 App 會開啟空白的預設頁。未確認的新增事項草稿會保留。"))
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
     private var explanation: String {

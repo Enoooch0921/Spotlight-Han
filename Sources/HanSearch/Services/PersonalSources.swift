@@ -48,7 +48,7 @@ enum PersonalSources {
             // A known refusal is a completed decision and can advance the setup batch.
             if !(error is SourceAccessFailure) && !(error is CancellationError) {
                 let failure = permissionFailure(source)
-                if failure.status == .denied || failure.status == .restricted { throw failure }
+                if failure.status == .denied || failure.status == .restricted || failure.status == .writeOnly { throw failure }
             }
             throw error
         }
