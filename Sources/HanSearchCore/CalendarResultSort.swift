@@ -17,6 +17,7 @@ public enum CalendarResultSort: String, CaseIterable, Sendable {
     }
     /// Sort only calendar slots, keeping other personal source categories in place.
     public func sorted(_ records: [PersonalRecord], now: Date = Date()) -> [PersonalRecord] {
+        guard records.contains(where: { $0.mode == .calendar }) else { return records }
         let events = records.filter { $0.mode == .calendar }.sorted {
             precedes(start: $0.startDate, end: $0.endDate, id: $0.id, start: $1.startDate, end: $1.endDate, id: $1.id, now: now)
         }

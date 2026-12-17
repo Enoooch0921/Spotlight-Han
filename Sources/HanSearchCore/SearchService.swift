@@ -21,7 +21,7 @@ public struct FolderIndex: Sendable {
 }
 
 public enum SearchService {
-    public static let documentExtensions: Set<String> = ["txt", "md", "csv", "tsv", "srt", "json", "html", "htm", "doc", "docx", "rtf", "rtfd", "odt", "pdf", "ppt", "pptx", "pps", "ppsx", "pot", "potx", "pptm", "xlsx", "xlsm", "xltx", "xltm", "xls", "xlsb"]
+    public static let documentExtensions: Set<String> = ["txt", "md", "csv", "tsv", "srt", "vtt", "json", "html", "htm", "doc", "docx", "rtf", "rtfd", "odt", "pdf", "ppt", "pptx", "pps", "ppsx", "pot", "potx", "pptm", "xlsx", "xlsm", "xltx", "xltm", "xls", "xlsb"]
     /// Query the existing system index, never recursively read the entire disk per keystroke.
     public static func documentQuery(_ query: String) -> String {
         let clean = String(query.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? Character(" ") : Character($0) }).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -29,7 +29,7 @@ public enum SearchService {
         let variants = ChineseSearch.indexedVariants(clean)
         return variants.count == 1 ? clean : variants.map { "(" + $0 + ")" }.joined(separator: " OR ")
     }
-    public static func searchDocumentContents(query: String, folder: URL? = nil, cancellation: ProcessCancellation? = nil) -> SearchResponse {
+    public static func searchDocumentContents(query: String, folder: URL? = nil, cancellation: ProcessCancellation? = nil, filter: FileQueryFilter? = nil) -> SearchResponse {
         let interpreted = documentQuery(query)
         guard !interpreted.isEmpty else { return SearchResponse(items: []) }
         do {
@@ -38,14 +38,18 @@ public enum SearchService {
             var args = ["-0", "-interpret"]
             if let folder { args += ["-onlyin", folder.path] }
             let data = try ProcessRunner.run("/usr/bin/mdfind", args + [interpreted], cancellation: cancellation, outputLimit: 16_000_000)
-            let paths = data.split(separator: 0)
-            let items = paths.compactMap { bytes -> SearchItem? in
-                guard let path = String(data: Data(bytes), encoding: .utf8) else { return nil }
+            var items: [SearchItem] = []
+            for bytes in data.split(separator: 0) {
+                if Task.isCancelled || cancellation?.isCancelled == true { throw CancellationError() }
+                guard let path = String(data: Data(bytes), encoding: .utf8) else { continue }
                 let url = URL(fileURLWithPath: path, isDirectory: false)
-                guard documentExtensions.contains(url.pathExtension.lowercased()) || VisionTextRecognizer.imageExtensions.contains(url.pathExtension.lowercased()) else { return nil }
-                return SearchItem(url: url, source: "文件・系統索引")
+                let ext = url.pathExtension.lowercased()
+                guard documentExtensions.contains(ext) || VisionTextRecognizer.imageExtensions.contains(ext),
+                      filter?.accepts(url) != false else { continue }
+                if items.count == 2000 { return SearchResponse(items: items, truncated: true) }
+                items.append(SearchItem(url: url, source: "文件・系統索引"))
             }
-            return SearchResponse(items: Array(items.prefix(2000)), truncated: items.count > 2000)
+            return SearchResponse(items: items)
         } catch is CancellationError { return SearchResponse(items: []) }
         catch { return SearchResponse(items: [], warning: error.localizedDescription) }
     }
@@ -75,14 +79,20 @@ public enum SearchService {
         return SearchResponse(items: items, warning: warning, truncated: truncated)
     }
 
-    private static let applicationCatalog = ApplicationCatalog.scan()
-    public static let installedApplications = applicationCatalog.map(\.searchItem)
-    public static func searchApplications(query: String, aliasTargets: Set<String> = []) -> [SearchItem] {
-        let terms = ChineseSearch.terms(ChineseSearch.normalized(query))
-        guard !terms.isEmpty else { return [] }
-        return applicationCatalog.compactMap { app in
-            if aliasTargets.contains("app:" + app.preferenceID) { return app.searchItem }
-            return app.matches(terms: terms) ? app.searchItem(query: query) : nil
+    public static var installedApplications: [SearchItem] { ApplicationCatalog.scan().map(\.searchItem) }
+
+    public static func searchApplications(query: String, aliasTargets: Set<String> = [],
+                                          in applications: [InstalledApplication]? = nil) -> [SearchItem] {
+        let prepared = ApplicationQuery(query)
+        guard !prepared.isEmpty else { return [] }
+        return (applications ?? ApplicationCatalog.scan()).compactMap { app in
+            guard !Task.isCancelled else { return nil }
+            if !aliasTargets.isEmpty && aliasTargets.contains("app:" + app.preferenceID) { return app.searchItem }
+            switch app.match(prepared) {
+            case .primary: return app.searchItem
+            case .supplement(let match): return app.searchItem.supplemented(by: match)
+            case .none: return nil
+            }
         }
     }
 
@@ -127,6 +137,7 @@ public enum SearchService {
     public static func extractText(_ url: URL, cancellation: ProcessCancellation? = nil) throws -> String {
         if cancellation?.isCancelled == true { throw CancellationError() }
         let ext = url.pathExtension.lowercased()
+        if LocatedText.subtitles.contains(ext) { return try SubtitleText.read(url, cancellation: cancellation).text }
         if ["xlsx", "xlsm", "xltx", "xltm"].contains(ext) { return try SpreadsheetText.extract(url, cancellation: cancellation) }
         if ["xls", "xlsb"].contains(ext) { throw DocumentReadReason.legacySpreadsheet }
         if ["pptx", "ppsx", "potx", "pptm"].contains(ext) { return try PresentationText.extract(url, cancellation: cancellation) }
@@ -152,13 +163,20 @@ public enum SearchService {
     }
 
     public static func merge(_ items: [SearchItem], query: String, limit: Int = 200) -> [SearchItem] {
+        guard limit > 0, !Task.isCancelled else { return [] }
         var byPath: [String: SearchItem] = [:]
+        byPath.reserveCapacity(items.count)
         func unverified(_ item: SearchItem) -> Bool {
             item.source == "文件・系統索引" && item.excerpt.isEmpty && !ModelSearch.matches(item.name, query: query)
         }
         for item in items {
+            if Task.isCancelled { return [] }
             // Keep the informative local preview when Spotlight returns the same file.
             if let existing = byPath[item.id] {
+                if let a = existing.supplement, let b = item.supplement, a.kind.priority != b.kind.priority {
+                    if b.kind.priority < a.kind.priority { byPath[item.id] = item }
+                    continue
+                }
                 if existing.supplement != nil, unverified(item) { continue }
                 if item.supplement != nil, unverified(existing) { byPath[item.id] = item; continue }
             }
@@ -167,18 +185,34 @@ public enum SearchService {
         }
         let needle = ChineseSearch.normalized(query)
         let model = ModelSearch.Query(query)
-        func score(_ item: SearchItem) -> Int {
-            let name = ChineseSearch.normalized(item.name)
-            let compactName = item.isApplication ? ChineseSearch.applicationKey(item.name) : name
-            let compactNeedle = item.isApplication ? ChineseSearch.applicationKey(query) : needle
-            let alias = item.isApplication && ApplicationAliases.matches(query, aliases: ApplicationAliases.aliases(name: item.name, bundleID: item.applicationIdentifier))
+        let appNeedle = ChineseSearch.compactKey(normalized: needle)
+        let aliasNeedle = needle.trimmingCharacters(in: .whitespacesAndNewlines)
+        func score(_ item: SearchItem, normalized name: String) -> Int {
+            let compactName = item.isApplication ? ChineseSearch.compactKey(normalized: name) : name
+            let compactNeedle = item.isApplication ? appNeedle : needle
+            let alias = item.isApplication && item.rankingAliases.contains { ChineseSearch.normalized($0) == aliasNeedle }
             let evidence = model.isIdentifier ? (model.matches(item.name) ? 400 : model.matches(item.excerpt) ? 200 : 0) : 0
-            return evidence + (compactName == compactNeedle ? 100 : 0) + (compactName.hasPrefix(compactNeedle) ? 30 : 0) + (compactName.contains(compactNeedle) ? 10 : 0) + (alias ? 80 : 0) + (item.isApplication ? 5 : 0)
+            let raw = item.name == query ? 1000 : name == needle ? 500 : 0
+            return evidence + raw + (compactName == compactNeedle ? 100 : 0) + (compactName.hasPrefix(compactNeedle) ? 30 : 0) + (compactName.contains(compactNeedle) ? 10 : 0) + (alias ? 80 : 0) + (item.isApplication ? 5 : 0)
         }
-        return Array(byPath.values.sorted { a, b in
-            if (a.supplement == nil) != (b.supplement == nil) { return a.supplement == nil }
-            let x = score(a), y = score(b)
-            return x == y ? a.url.path < b.url.path : x > y
-        }.prefix(limit))
+        // Folding, aliases and regular expressions are linear in the number of unique paths.
+        // Swift's Unicode comparison normalizes long shared path prefixes
+        // again on every tie. Prepare NFC once, then compare its UTF-8 bytes.
+        var ranked: [(item: SearchItem, tier: Int, score: Int, path: SearchPathKey)] = []
+        ranked.reserveCapacity(byPath.count)
+        let items = Array(byPath.values)
+        let missing = items.compactMap { $0.catalogName == nil ? $0.name : nil }
+        var titles = ChineseSearch.normalizeTitles(missing).makeIterator()
+        for item in items {
+            if Task.isCancelled { return [] }
+            let title = item.catalogName ?? titles.next()!
+            ranked.append((item, item.supplement?.kind.priority ?? 0, score(item, normalized: title),
+                           SearchPathKey(item.id)))
+        }
+        ranked.sort { a, b in
+            if a.tier != b.tier { return a.tier < b.tier }
+            return a.score == b.score ? a.path.precedes(b.path) : a.score > b.score
+        }
+        return ranked.prefix(limit).map(\.item)
     }
 }

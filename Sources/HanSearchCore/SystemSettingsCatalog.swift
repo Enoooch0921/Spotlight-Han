@@ -41,28 +41,37 @@ public enum SystemSettingsCatalog {
     private static func normalized(_ text: String) -> String {
         ChineseSearch.normalized(text).unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : " " }.joined().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
-    public static func results(query: String) -> [QuickResult] {
+    private static let rootNames = Set(["設定", "設置", "系統設定", "系統設置", "settings", "system settings", "system preferences"].map(normalized))
+    private static let prefixes = ["打開", "開啟", "前往", "系統設定", "系統設置", "open ", "system settings ", "settings "]
+        .map(normalized).sorted(by: { $0.count > $1.count })
+    private static let suffixes = ["設定", "設置", " settings"].map(normalized)
+
+    public static func results(query: String, inGeneralSearch: Bool = false) -> [QuickResult] {
         var query = normalized(query)
         guard !query.isEmpty else { return [] }
-        let rootNames = ["設定", "設置", "系統設定", "系統設置", "settings", "system settings", "system preferences"].map(normalized)
         if rootNames.contains(query) {
-            return [QuickResult(id: "settings", title: "系統設定", subtitle: "開啟 Mac 系統設定", symbol: "gearshape", action: .open(URL(fileURLWithPath: "/System/Applications/System Settings.app")))]
+            return [QuickResult(id: "settings", title: "系統設定", subtitle: "開啟 Mac 系統設定", symbol: "gearshape", action: .open(URL(fileURLWithPath: "/System/Applications/System Settings.app")), sourceApp: .settings)]
         }
-        for prefix in ["打開", "開啟", "前往", "系統設定", "系統設置", "open ", "system settings ", "settings "].map(normalized).sorted(by: { $0.count > $1.count }) {
+        // While typing a single character in All, an incidental fragment of
+        // an alias (主 in 主題) must not put an unrelated pane above files.
+        // Explicit requests and the Apps browser still search every alias.
+        let singleCharacter = inGeneralSearch && query.count == 1
+        for prefix in prefixes {
             if query.hasPrefix(prefix) { query.removeFirst(prefix.count); query = query.trimmingCharacters(in: .whitespaces) }
         }
-        for suffix in ["設定", "設置", " settings"].map(normalized) where query.hasSuffix(suffix) && query.count > suffix.count {
+        for suffix in suffixes where query.hasSuffix(suffix) && query.count > suffix.count {
             query.removeLast(suffix.count); query = query.trimmingCharacters(in: .whitespaces)
         }
         guard !query.isEmpty, query.count >= 2 || query.unicodeScalars.contains(where: { $0.value > 127 }) else { return [] }
         let terms = query.split(separator: " ").map(String.init)
         return panes.compactMap { pane -> (Int, QuickResult)? in
             let aliases = pane.searchable
+            if singleCharacter && !aliases[0].hasPrefix(query) && !aliases.contains(query) { return nil }
             let haystack = aliases.joined(separator: " ")
             guard terms.allSatisfy({ haystack.contains($0) }) else { return nil }
             let score = aliases.contains(query) ? 0 : aliases.contains(where: { $0.hasPrefix(query) }) ? 1 : 2
             let url = URL(string: "x-apple.systempreferences:" + pane.id)!
-            return (score, QuickResult(id: "system-settings:" + pane.id, title: pane.title, subtitle: "系統設定 · 按 Return 開啟此頁面", symbol: pane.symbol, action: .open(url)))
+            return (score, QuickResult(id: "system-settings:" + pane.id, title: pane.title, subtitle: "系統設定 · 按 Return 開啟此頁面", symbol: pane.symbol, action: .open(url), sourceApp: .settings))
         }.sorted { $0.0 < $1.0 || ($0.0 == $1.0 && $0.1.id < $1.1.id) }.prefix(6).map(\.1)
     }
 }

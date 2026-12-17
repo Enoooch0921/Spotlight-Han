@@ -17,7 +17,7 @@ extension SearchStore {
               reopenBehavior.shouldReset(lastDismissed: launcherLastDismissed, now: now, retention: reopenRetention) else { return }
         query = ""; details = nil; mode = defaultSearchMode
         appLibrary.isEditingCategory = false; appLibrary.isPreviewingSuggestions = false
-        appLibrary.select(.all); appLibrary.selection = nil
+        appLibrary.select(.all); appLibrary.selectFirst(query: "")
         resetDocumentVerification(); search(); focusToken = UUID()
     }
 }

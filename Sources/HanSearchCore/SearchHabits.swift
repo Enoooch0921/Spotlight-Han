@@ -11,7 +11,9 @@ public struct HabitCandidate: Sendable {
     public let title: String
     public let kind: SearchResultKind
     public let aliases: [String]
-    public init(id: String, identity: String, title: String, kind: SearchResultKind, aliases: [String] = []) {
+    let foldedTitle: String?
+    public init(id: String, identity: String, title: String, kind: SearchResultKind, aliases: [String] = [], foldedTitle: String? = nil) {
+        self.foldedTitle = foldedTitle
         self.id = id; self.identity = identity; self.title = title; self.kind = kind
         self.aliases = aliases
     }
@@ -31,6 +33,25 @@ public struct SearchHabitHistory: Codable, Sendable {
     public init(salt: String = UUID().uuidString) { self.salt = salt }
     public static func queryKey(_ query: String) -> String {
         ChineseSearch.normalized(String(query.prefix(200))).filter { !$0.isWhitespace }
+    }
+    // Optional so histories written before manual corrections decode unchanged.
+    private var lowered: [String: Set<String>]?
+    public var hasCorrections: Bool { lowered?.isEmpty == false }
+    public func loweredFiles(query: String, ids: [String]) -> Set<String> {
+        guard let lowered, !lowered.isEmpty, let targets = lowered[digest("q:" + Self.queryKey(query))] else { return [] }
+        return Set(ids.filter { targets.contains(digest("file:" + $0)) })
+    }
+    public mutating func setLowered(_ lower: Bool, query: String, fileID: String) {
+        let key = Self.queryKey(query)
+        guard !key.isEmpty else { return }
+        let q = digest("q:" + key), target = digest("file:" + fileID)
+        var rules = lowered ?? [:]
+        if lower { rules[q, default: []].insert(target) }
+        else {
+            rules[q]?.remove(target)
+            if rules[q]?.isEmpty == true { rules.removeValue(forKey: q) }
+        }
+        lowered = rules
     }
     private func digest(_ value: String) -> String {
         let alphabet = Array("0123456789abcdef".utf8)
@@ -65,10 +86,11 @@ public struct SearchHabitHistory: Codable, Sendable {
         guard !kinds.isEmpty else { return candidates.map(\.id) }
         let total = max(1, kinds.values.reduce(0, +))
         let needle = ChineseSearch.normalized(query).trimmingCharacters(in: .whitespacesAndNewlines)
-        func score(_ item: HabitCandidate) -> Double {
-            let name = ChineseSearch.normalized(item.title)
-            let compact = ChineseSearch.applicationKey(name), compactNeedle = ChineseSearch.applicationKey(needle)
-            let alias = ApplicationAliases.matches(query, aliases: item.aliases.map(ChineseSearch.normalized))
+        var titles = ChineseSearch.normalizeTitles(candidates.compactMap { $0.foldedTitle == nil ? $0.title : nil }).makeIterator()
+        let compactNeedle = ChineseSearch.compactKey(normalized: needle)
+        func score(_ item: HabitCandidate, name: String) -> Double {
+            let compact = item.kind == .app ? ChineseSearch.compactKey(normalized: name) : name
+            let alias = item.aliases.contains { ChineseSearch.normalized($0) == needle }
             let relevance: Double = name == needle || (item.kind == .app && compact == compactNeedle) ? 300 : alias ? 260 : name.hasPrefix(needle) || (item.kind == .app && compact.hasPrefix(compactNeedle)) ? 220 : name.contains(needle) ? 140 : 60
             let target = digest("t:" + item.identity)
             let count = queryCounts[target, default: 0]
@@ -78,7 +100,7 @@ public struct SearchHabitHistory: Codable, Sendable {
             return relevance + queryBoost + min(20, log2(targetCounts[target, default: 0] + 1) * 3) + 12 * kinds[item.kind, default: 0] / total
         }
         let scored: [(index: Int, id: String, score: Double)] = candidates.enumerated().map { index, item in
-            (index: index, id: item.id, score: score(item))
+            (index: index, id: item.id, score: score(item, name: item.foldedTitle ?? titles.next()!))
         }
         let sorted = scored.sorted { left, right in
             left.score == right.score ? left.index < right.index : left.score > right.score

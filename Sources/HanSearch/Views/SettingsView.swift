@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: SearchStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: SettingsPage? = .general
     @Environment(\.openWindow) private var openWindow
     var body: some View {
@@ -22,8 +23,6 @@ struct SettingsView: View {
                 HStack {
                     Text(L.text((page ?? .general).title)).font(.title2.weight(.semibold))
                     Spacer()
-                    Button { openWindow(id: "usage-guide") } label: { Image(systemName: "questionmark.circle") }
-                        .buttonStyle(.plain).help(L.text("使用說明" )).accessibilityLabel(L.text("使用說明"))
                 }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 8)
                 Group {
                     switch page ?? .general {
@@ -35,8 +34,12 @@ struct SettingsView: View {
                     case .about: AboutSettingsView(store: store)
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(page)
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(x: LauncherMotion.travel).combined(with: .opacity), removal: .opacity))
+                    .animation(store.motionEnabled ? (reduceMotion ? LauncherMotion.results : LauncherMotion.structure(enabled: true)) : nil, value: page)
             }
         }
+        .environment(\.launcherMotionEnabled, store.motionEnabled)
         .environment(\.locale, store.interfaceLanguage.locale)
         .id(store.interfaceLanguage.rawValue)
         .onChange(of: page) { _, value in store.settingsPage = value ?? .general }

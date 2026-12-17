@@ -40,7 +40,6 @@ extension SearchStore {
                 url.standardizedFileURL.resolvingSymlinksInPath() == home ? CommonSearchFolder.allCases.filter { selected.contains($0) }.map(\.url) : [url]
             }.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !roots.isEmpty else { indexNotice = "尚未選擇可用的資料夾"; return }
-            spotlightSupplement = true
             try addDocumentRoots(roots)
             addAuthorizedCatalogRoots(roots)
         } catch { indexNotice = "無法保存文件資料夾授權：" + error.localizedDescription }
@@ -62,7 +61,7 @@ extension SearchStore {
     func saveDocumentRoots() {
         taskPreferences.set(Array(Set((documentRoots + unavailableDocumentRoots).map(\.path))).sorted(), forKey: "documentIndexRoots.v1")
     }
-    func rebuildIndex() {
+    func rebuildIndex(continuingOCR: Bool = false) {
         guard !indexing, !documentIndexRoots.isEmpty else { return }
         ocrWorkMonitor?.setEnabled(ocrEnabled && ocrProtectWork)
         ocrWorkDecision = ocrResourcePolicy.decision()
@@ -85,7 +84,7 @@ extension SearchStore {
         documentIndexTask = Task { [weak self] in
             do {
                 let snapshot = try await Task.detached(priority: .background) {
-                    try index.synchronize(roots: roots, cancellation: cancellation, progress: update)
+                    try index.synchronize(roots: roots, cancellation: cancellation, continuingOCR: continuingOCR, progress: update)
                 }.value
                 guard let self, self.documentIndexGeneration == token else { return }
                 self.applyIndexSnapshot(snapshot)
@@ -107,7 +106,7 @@ extension SearchStore {
                 self.documentChangeTask?.cancel()
                 self.documentChangeTask = Task { [weak self] in
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    guard let self, !self.indexPaused else { return }; self.rebuildIndex()
+                    guard let self, !self.indexPaused else { return }; self.rebuildIndex(continuingOCR: true)
                 }
             } else if self.documentChangePending && !self.indexPaused && self.autoRefreshEnabled { self.scheduleDocumentUpdate() }
         }
@@ -137,7 +136,7 @@ extension SearchStore {
         guard ocrEnabled, !indexPaused, !indexing, !documentIndexRoots.isEmpty,
               !indexSnapshot.capped, indexSnapshot.deferredOCR + indexSnapshot.pendingOCR > 0,
               ocrWorkDecision.canRun else { return }
-        rebuildIndex()
+        rebuildIndex(continuingOCR: true)
     }
     func pauseDocumentIndex() {
         indexPaused = true; documentChangePending = false
@@ -172,12 +171,20 @@ extension SearchStore {
         documentRoots = []; unavailableDocumentRoots = []; folder = nil; saveDocumentRoots(); pruneDocumentIndex()
     }
     func resetScope() { clearDocumentScopes() }
+    func clearScopeResults() {
+        Task { await DocumentPreviewStore.shared.clear() }
+        dismissFilePreview?()
+        diagnosticURL = nil; rankingUndo = nil
+        resetDocumentVerification(); cachedGlobalQuery = nil; cachedGlobalContents = []
+        results = []; selection = nil
+        search()
+    }
     func pruneDocumentIndex() {
         documentWatcher.stop(); documentChangeTask?.cancel(); documentChangePending = false
         if documentRoots.isEmpty { ocrWorkMonitor?.setEnabled(false) }
         indexing = true
         let roots = documentRoots + unavailableDocumentRoots, index = documentIndex
-        resetDocumentVerification(); cachedGlobalQuery = nil; cachedGlobalContents = []; search()
+        clearScopeResults()
         documentIndexTask = Task {
             do {
                 try await Task.detached(priority: .utility) { try index.retain(roots: roots) }.value
@@ -191,13 +198,14 @@ extension SearchStore {
     func clearAndRebuildDocumentIndex() {
         guard !indexing else { return }
         documentWatcher.stop(); documentChangeTask?.cancel(); indexing = true
+        clearingIndex = true; clearScopeResults()
         let index = documentIndex
         documentIndexTask = Task {
             do {
                 try await Task.detached(priority: .utility) { try index.retain(roots: []) }.value
                 indexSnapshot = DocumentIndexSnapshot(); documentIssues = []
-                indexing = false; rebuildIndex()
-            } catch { indexing = false; indexNotice = error.localizedDescription }
+                clearingIndex = false; indexing = false; clearScopeResults(); rebuildIndex()
+            } catch { clearingIndex = false; indexing = false; indexNotice = error.localizedDescription; configureDocumentWatcher() }
         }
     }
     func revealDocumentIndex() {

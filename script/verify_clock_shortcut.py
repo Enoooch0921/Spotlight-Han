@@ -22,8 +22,15 @@ with tempfile.TemporaryDirectory() as directory:
     key.write_bytes(public_key)
     archive = scratch / 'shortcut.aar'
     subprocess.run(['/usr/bin/aea', 'decrypt', '-i', str(signed), '-o', str(archive), '-sign-pub', str(key)], check=True, capture_output=True)
-    subprocess.run(['/usr/bin/aa', 'extract', '-i', str(archive), '-d', str(scratch)], check=True, capture_output=True)
-    actual = plistlib.loads((scratch / 'Shortcut.wflow').read_bytes())
+    # Apple's notary service can flag an opaque signed Shortcuts archive.
+    # Require a single data-only workflow, with no extra executable or link.
+    payload = scratch / 'payload'
+    payload.mkdir()
+    subprocess.run(['/usr/bin/aa', 'extract', '-i', str(archive), '-d', str(payload)], check=True, capture_output=True)
+    workflow = payload / 'Shortcut.wflow'
+    if list(payload.iterdir()) != [workflow] or workflow.is_symlink() or not workflow.is_file():
+        raise ValueError('Expected only one regular Shortcut.wflow in the signed archive')
+    actual = plistlib.loads(workflow.read_bytes())
     assert actual == source, 'Signed shortcut differs from SystemClock.plist; sign the updated source again'
 assert [a['WFWorkflowActionIdentifier'] for a in source['WFWorkflowActions']] == [
     'is.workflow.actions.detect.dictionary',

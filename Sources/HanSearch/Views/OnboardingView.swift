@@ -45,7 +45,9 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
                 ScrollView {
                     page.id(current).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 12)
+                        .transition(.opacity)
                 }
+                    .animation(LauncherMotion.animation(enabled: store.motionEnabled), value: current)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Divider().padding(.top, 12).padding(.bottom, 18)
                 HStack(spacing: 12) {
@@ -61,7 +63,7 @@ struct OnboardingView: View {
             }.padding(.horizontal, 30).padding(.top, 24).padding(.bottom, 24)
         }
         .environment(\.locale, store.interfaceLanguage.locale)
-        .animation(LauncherMotion.animation(enabled: store.motionEnabled), value: current)
+        .environment(\.launcherMotionEnabled, store.motionEnabled)
     }
     @ViewBuilder private var page: some View {
         switch current {

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 public struct DocumentIndexSnapshot: Sendable {
     public var files = 0, searchable = 0, examined = 0, extracted = 0, reused = 0, unsupported = 0
@@ -18,6 +19,9 @@ public struct PersistentDocumentIndex: Sendable {
     public let limitBytes: Int64
     public let ocrEnabled: Bool
     public let ocrScheduler: OCRWorkScheduler?
+    package var recognizePDFPage: @Sendable (CGImage, ProcessCancellation, OCRWorkScheduler?) throws -> String = { image, cancellation, scheduler in
+        try VisionTextRecognizer.recognize(image, cancellation: cancellation, shouldDefer: { scheduler?.shouldDefer ?? false })
+    }
     public static var defaultURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Spotlight Han/Index/Documents-v1.sqlite")
@@ -64,15 +68,15 @@ public struct PersistentDocumentIndex: Sendable {
             value + ((try? FileManager.default.attributesOfItem(atPath: databaseURL.path + suffix)[.size] as? NSNumber)?.int64Value ?? 0)
         }
     }
-    public func search(query: String, roots: [URL], mode: SearchMode = .all, cancellation: ProcessCancellation? = nil, limit: Int = 200) throws -> SearchResponse {
+    public func search(query: String, roots: [URL], mode: SearchMode = .all, cancellation: ProcessCancellation? = nil, limit: Int = 200, filter: FileQueryFilter? = nil) throws -> SearchResponse {
         guard limit > 0 else { return SearchResponse(items: []) }
-        let primary = try literalSearch(query: query, roots: roots, mode: mode, cancellation: cancellation, limit: limit)
+        let primary = try literalSearch(query: query, roots: roots, mode: mode, cancellation: cancellation, limit: limit, filter: filter)
         var items = primary.items, truncated = primary.truncated, seen = Set(primary.items.map(\.id))
-        for alternative in TaiwanVocabulary.alternatives(for: query) {
+        for alternative in SearchLexicon.current.alternatives(for: query) {
             if cancellation?.isCancelled == true { throw CancellationError() }
             // Primary results always get the entire cap first.
             guard items.count < limit else { break }
-            let response = try literalSearch(query: alternative.query, roots: roots, mode: mode, cancellation: cancellation, limit: limit)
+            let response = try literalSearch(query: alternative.query, roots: roots, mode: mode, cancellation: cancellation, limit: limit, filter: filter)
             truncated = truncated || response.truncated
             for item in response.items where seen.insert(item.id).inserted {
                 if items.count == limit { truncated = true; break }
@@ -81,37 +85,63 @@ public struct PersistentDocumentIndex: Sendable {
         }
         return SearchResponse(items: items, truncated: truncated)
     }
-    private func literalSearch(query: String, roots: [URL], mode: SearchMode, cancellation: ProcessCancellation?, limit: Int) throws -> SearchResponse {
-        guard !roots.isEmpty, FileManager.default.fileExists(atPath: databaseURL.path), let expression = DocumentIndexTerms.expression(String(query.prefix(200))) else { return SearchResponse(items: []) }
+    private func literalSearch(query: String, roots: [URL], mode: SearchMode, cancellation: ProcessCancellation?, limit: Int, filter: FileQueryFilter?) throws -> SearchResponse {
+        guard !roots.isEmpty, FileManager.default.fileExists(atPath: databaseURL.path) else { return SearchResponse(items: []) }
         let db = try IndexDatabase(url: databaseURL, limit: limitBytes, readOnly: true)
         let (scope, bindings) = predicate(roots)
         let hasPages = try db.rows("PRAGMA user_version")[0][0] == "2"
-        // Stream through candidate pages. False gram intersections must not consume the result cap.
-        var found: [SearchItem] = [], offset = 0
-        while true {
-            if cancellation?.isCancelled == true { throw CancellationError() }
-            let rows = try db.rows("SELECT path, body FROM documents WHERE rowid IN (SELECT rowid FROM document_terms WHERE document_terms MATCH ?) AND (\(scope)) ORDER BY path LIMIT 8 OFFSET ?", [expression] + bindings + [String(offset)])
-            if rows.isEmpty { break }
-            for row in rows {
-                if cancellation?.isCancelled == true { throw CancellationError() }
-                let url = URL(fileURLWithPath: row[0])
-                guard FileManager.default.isReadableFile(atPath: url.path), let item = IndexedDocument(url: url, text: row[1]).match(query: query, mode: mode, allowVocabulary: false) else { continue }
-                let pages = hasPages && !item.excerpt.isEmpty ? try loadPages(db, path: url.path) : []
-                let matching = pages.filter { IndexedDocument(url: url, text: $0.text).match(query: query, mode: .contents, allowVocabulary: false) != nil }
-                let locations = matching.isEmpty ? pages.filter { !SearchHighlight.ranges(in: $0.text, query: query).isEmpty } : matching
-                let first = matching.first
-                let snippet = first.map { SearchHighlight.excerpt(in: $0.text, query: query, limit: 220) } ?? item.excerpt
-                let ocr = locations.contains(where: \.isOCR)
-                found.append(SearchItem(url: url, source: item.excerpt.isEmpty ? "Han 索引・檔名" : ocr ? "Han 索引・OCR" : "Han 索引・內文", excerpt: snippet,
-                    matchPages: url.pathExtension.lowercased() == "pdf" ? Array(locations.filter { $0.number > 0 }.prefix(5).map(\.number)) : [], isOCR: ocr))
-                if found.count > limit { return SearchResponse(items: Array(found.prefix(limit)), truncated: true) }
-            }
-            offset += rows.count
+        let browse = query.isEmpty && filter != nil
+        let expression = DocumentIndexTerms.expression(String(query.prefix(200)))
+        guard expression != nil || browse else { return SearchResponse(items: []) }
+        let matchClause = browse ? "" : "rowid IN (SELECT rowid FROM document_terms WHERE document_terms MATCH ?) AND "
+        let arguments: [String?] = browse ? bindings : [expression] + bindings
+        // Sort row IDs and paths only. A single statement keeps a consistent read
+        // snapshot across verification and avoids repeating FTS for each batch.
+        let body = browse || mode == .names ? "NULL" : "d.body"
+        let hasAnchors = try db.rows("PRAGMA table_info(documents)").contains { $0[1] == "anchors" }
+        let anchors = hasAnchors && !browse && mode != .names ? "d.anchors" : "NULL"
+        let candidates = "SELECT rowid, path FROM documents WHERE \(matchClause)(\(scope)) ORDER BY path LIMIT -1"
+        let sql = "SELECT c.path, \(body), \(anchors) FROM (\(candidates)) c CROSS JOIN documents d ON d.rowid=c.rowid"
+        var found: [SearchItem] = []
+        let model = ModelSearch.Query(query)
+        let terms = ChineseSearch.matchingTerms(ChineseSearch.normalized(query))
+        func matches(_ text: String) -> Bool {
+            if model.isIdentifier { return model.matches(text) }
+            let folded = ChineseSearch.normalized(text)
+            return !terms.isEmpty && terms.allSatisfy { folded.contains($0) }
         }
-        return SearchResponse(items: found)
+        try db.visit(sql, arguments, cancellation: cancellation) { row in
+            try Task.checkCancellation()
+            let url = URL(fileURLWithPath: row[0], isDirectory: false)
+            guard filter?.accepts(url) != false, FileManager.default.isReadableFile(atPath: url.path) else { return true }
+            let nameMatch = browse || (mode != .contents && matches(url.lastPathComponent))
+            let bodyMatch = !browse && mode != .names && !row[1].isEmpty && matches(row[1])
+            guard nameMatch || bodyMatch else { return true }
+            if !bodyMatch {
+                found.append(SearchItem(url: url, source: "Han 索引・檔名"))
+                return found.count <= limit
+            }
+            let ext = url.pathExtension.lowercased()
+            let pages = hasPages && (ext == "pdf" || VisionTextRecognizer.imageExtensions.contains(ext)) ? try loadPages(db, path: url.path) : []
+            let matching = try pages.filter { page in
+                if cancellation?.isCancelled == true { throw CancellationError() }
+                return matches(page.text)
+            }
+            let locations = try matching.isEmpty ? pages.filter { page in
+                if cancellation?.isCancelled == true { throw CancellationError() }
+                return !SearchHighlight.ranges(in: page.text, query: query).isEmpty
+            } : matching
+            let evidence = LocatedText.evidence(url: url, body: row[1], anchors: row[2], query: query)
+            let snippet = SearchHighlight.excerpt(in: evidence?.1 ?? matching.first?.text ?? row[1], query: query, limit: 220)
+            let ocr = locations.contains(where: \.isOCR)
+            found.append(SearchItem(url: url, source: ocr ? "Han 索引・OCR" : "Han 索引・內文", excerpt: snippet,
+                matchPages: url.pathExtension.lowercased() == "pdf" ? Array(locations.filter { $0.number > 0 }.prefix(5).map(\.number)) : [], isOCR: ocr, location: evidence?.0))
+            return found.count <= limit
+        }
+        return SearchResponse(items: Array(found.prefix(limit)), truncated: found.count > limit)
     }
     /// Incremental extraction, bounded writes and per-file transactions survive interruption.
-    public func synchronize(roots: [URL], cancellation: ProcessCancellation = ProcessCancellation(),
+    public func synchronize(roots: [URL], cancellation: ProcessCancellation = ProcessCancellation(), continuingOCR: Bool = false,
                             progress: @Sendable (DocumentIndexSnapshot) -> Void = { _ in }) throws -> DocumentIndexSnapshot {
         let writeLock = try IndexWriteLock(url: databaseURL)
         defer { _fixLifetime(writeLock) }
@@ -143,25 +173,34 @@ public struct PersistentDocumentIndex: Sendable {
                 let old = try db.rows("SELECT rowid, modified, size, reason, name, body, extraction FROM documents WHERE path=?", [path]).first
                 let modified = v.contentModificationDate?.timeIntervalSince1970
                 let visual = url.pathExtension.lowercased() == "pdf" || VisionTextRecognizer.imageExtensions.contains(url.pathExtension.lowercased())
-                let extractionVersion = visual ? (ocrEnabled ? 2 : 1) : 0
+                let ext = url.pathExtension.lowercased()
+                let located = LocatedText.subtitles.contains(ext) || LocatedText.presentations.contains(ext)
+                let extractionVersion = visual ? (ocrEnabled ? 2 : 1) : (located ? 3 : 0)
                 let sameFile = old != nil && modified != nil && abs((Double(old![1]) ?? 0) - modified!) < 0.00001 && old![2] == String(v.fileSize ?? 0) && old![6] == String(extractionVersion)
                 let local = !CloudFileAvailability.needsDownload(isUbiquitous: v.isUbiquitousItem == true, status: v.ubiquitousItemDownloadingStatus)
-                let unchanged = sameFile && local && (old![3].isEmpty || [DocumentReadReason.noText.rawValue, DocumentReadReason.ocrDisabled.rawValue].contains(old![3]))
+                // Finishing another PDF must not restart a failed document.
+                // A fresh scan or a changed file can try it again.
+                let resumable = [DocumentReadReason.ocrPending.rawValue, DocumentReadReason.ocrDeferred.rawValue].contains(old?[3] ?? "")
+                let exhausted = continuingOCR && old?[3] == DocumentReadReason.ocrTimedOut.rawValue
+                let unchanged = sameFile && local && (exhausted || old![3].isEmpty || [DocumentReadReason.noText.rawValue, DocumentReadReason.ocrDisabled.rawValue].contains(old![3]))
                 if unchanged {
                     try db.execute("UPDATE documents SET generation=? WHERE path=?", [generation, path]); report.reused += 1
                 } else {
-                    var body = "", reason: DocumentReadReason?
+                    var body = "", reason: DocumentReadReason?, anchors: String?
                     var pages: [IndexedPage] = []
                     if (v.fileSize ?? 0) > (visual && ocrEnabled ? 100_000_000 : 20_000_000) { reason = visual && ocrEnabled ? .ocrFileTooLarge : .tooLarge }
                     else if !local { reason = .cloudOnly }
                     else {
                         do {
-                            let cached = sameFile && [DocumentReadReason.ocrPending.rawValue, DocumentReadReason.ocrDeferred.rawValue].contains(old?[3] ?? "") ? try loadPages(db, path: path) : []
-                            let extraction = try DocumentExtraction.read(url, cached: cached, ocrEnabled: ocrEnabled, scheduler: ocrScheduler, cancellation: cancellation) { page, count, recognizing in
+                            let cached = sameFile && resumable ? try loadPages(db, path: path) : []
+                            let extraction = try DocumentExtraction.read(url, cached: cached, ocrEnabled: ocrEnabled, scheduler: ocrScheduler, cancellation: cancellation, recognizePDFPage: recognizePDFPage) { page, count, recognizing in
                                 report.currentFile = url.lastPathComponent; report.currentPage = page; report.totalPages = count; report.recognizing = recognizing
                                 if recognizing || page == 1 || page == count || page % 20 == 0 { progress(report) }
                             }
                             pages = extraction.pages; body = extraction.text; reason = extraction.reason
+                            if !extraction.anchors.isEmpty && body.utf8.count <= 8_000_000 {
+                                anchors = String(decoding: try JSONEncoder().encode(extraction.anchors), as: UTF8.self)
+                            }
                             if body.utf8.count > 8_000_000 { body = ""; pages = []; reason = .indexFileTextLimit }
                             else if reason == nil && body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !pages.contains(where: \.isOCR) { reason = .noText }
                         } catch is CancellationError { throw CancellationError() }
@@ -172,11 +211,12 @@ public struct PersistentDocumentIndex: Sendable {
                     guard !cancellation.isCancelled else { throw CancellationError() }
                     let free = (try? fm.attributesOfFileSystem(forPath: databaseURL.deletingLastPathComponent().path)[.systemFreeSize] as? NSNumber)?.int64Value ?? Int64.max
                     // Include WAL headroom; the SQLite page limit is the final hard guard.
-                    if diskBytes + Int64(tokens.utf8.count * 2 + body.utf8.count * 2 + pages.count * 200 + 65_536) > limitBytes || free < 128_000_000 { report.capped = true; break }
+                    let estimate = tokens.utf8.count * 2 + body.utf8.count * 2 + pages.count * 200 + 65_536
+                    if diskBytes + Int64(estimate + (anchors?.utf8.count ?? 0)) > limitBytes || free < 128_000_000 { report.capped = true; break }
                     do {
                         try db.transaction {
                             if let old { try eraseTerms(db, row: old, idIndex: 0, nameIndex: 4, bodyIndex: 5) }
-                            try db.execute("INSERT INTO documents(path,name,body,modified,created,size,reason,generation,extraction) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,body=excluded.body,modified=excluded.modified,created=excluded.created,size=excluded.size,reason=excluded.reason,generation=excluded.generation,extraction=excluded.extraction", [path,url.lastPathComponent,body,modified.map { String($0) },v.creationDate?.timeIntervalSince1970.description,String(v.fileSize ?? 0),reason?.rawValue,generation,String(extractionVersion)])
+                            try db.execute("INSERT INTO documents(path,name,body,modified,created,size,reason,generation,extraction,anchors) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,body=excluded.body,modified=excluded.modified,created=excluded.created,size=excluded.size,reason=excluded.reason,generation=excluded.generation,extraction=excluded.extraction,anchors=excluded.anchors", [path,url.lastPathComponent,body,modified.map { String($0) },v.creationDate?.timeIntervalSince1970.description,String(v.fileSize ?? 0),reason?.rawValue,generation,String(extractionVersion),anchors])
                             try db.execute("DELETE FROM document_pages WHERE path=?", [path])
                             for page in pages where visual { try db.execute("INSERT INTO document_pages(path,page,body,ocr,reason) VALUES(?,?,?,?,?)", [path,String(page.number),page.text,page.isOCR ? "1" : "0",page.issue?.rawValue]) }
                             let id = try db.rows("SELECT rowid FROM documents WHERE path=?", [path])[0][0]

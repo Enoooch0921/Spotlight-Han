@@ -6,26 +6,87 @@ import SwiftUI
 struct AppLibraryDragSource: NSViewRepresentable {
     enum IconPlacement { case category, grid, list }
     let payload: String
-    let image: NSImage
+    let symbol: String?
     let click: () -> Void
     var acceptsDrop: (([String]) -> Bool)? = nil
     var drop: (([String]) -> Bool)? = nil
     var targeted: ((Bool) -> Void)? = nil
     var pressChanged: ((Bool) -> Void)? = nil
+    var dragging: ((Bool) -> Void)? = nil
     var iconPlacement: IconPlacement = .grid
+    struct Tile: Equatable {
+        let name: String
+        let path: String
+        let pinned: Bool
+        let showsReturn: Bool
+    }
+    var tile: Tile? = nil
     @Environment(\.launcherMotionEnabled) private var motionEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeNSView(context: Context) -> SourceView { SourceView() }
     func updateNSView(_ view: SourceView, context: Context) {
-        view.payload = payload; view.preview = image; view.click = click
+        view.payload = payload; view.symbol = symbol; view.click = click
         view.acceptsDrop = acceptsDrop; view.drop = drop; view.targeted = targeted
-        view.pressChanged = pressChanged
-        view.iconPlacement = iconPlacement; view.motionEnabled = motionEnabled; view.reduceMotion = reduceMotion
+        view.pressChanged = pressChanged; view.dragging = dragging
+        view.registerDestination()
+        view.configure(tile, placement: iconPlacement)
+        view.motionEnabled = motionEnabled; view.reduceMotion = reduceMotion
     }
-    static func dismantleNSView(_ view: SourceView, coordinator: ()) { view.clearDrag() }
+    static func dismantleNSView(_ view: SourceView, coordinator: ()) { view.clearDrag(); view.configure(nil, placement: .category) }
     final class SourceView: NSView {
+        private var item: Tile?
+        private var iconTask: Task<Void, Never>?
+        private var icon: NSImage?
+        func configure(_ tile: Tile?, placement: IconPlacement) {
+            guard item != tile || iconPlacement != placement else { return }
+            iconPlacement = placement
+            let previous = item
+            item = tile
+            needsDisplay = true
+            if previous?.path != tile?.path {
+                iconTask?.cancel()
+                guard let tile else { icon = nil; return }
+                icon = AppIconCache.shared.cached(tile.path)
+                if icon == nil {
+                    iconTask = Task { [weak self] in
+                        if let image = await AppIconCache.shared.resolve(tile.path), !Task.isCancelled, self?.item?.path == tile.path {
+                            self?.icon = image
+                            self?.needsDisplay = true
+                        }
+                    }
+                }
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let item else { return }
+            let list = iconPlacement == .list
+            let rect = iconFrame(in: self)
+            let image = icon ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil)
+            image?.draw(in: rect)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = list ? .natural : .center
+            paragraph.lineBreakMode = list ? .byTruncatingTail : .byWordWrapping
+            let name = list ? NSRect(x: 52, y: 13, width: max(0, bounds.width - 62 - (item.showsReturn ? 24 : 0) - (item.pinned ? 24 : 0)), height: 18)
+                            : NSRect(x: 4, y: bounds.height - 89, width: max(0, bounds.width - 8), height: 29)
+            (item.name as NSString).draw(with: name, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: [.font: NSFont.systemFont(ofSize: list ? 13 : 11),
+                             .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph])
+            if item.pinned {
+                let pin = NSImage(systemSymbolName: list ? "pin.fill" : "pin.circle.fill", accessibilityDescription: nil)
+                let colors: [NSColor] = list ? [.secondaryLabelColor] : [.secondaryLabelColor, .windowBackgroundColor]
+                let symbol = pin?.withSymbolConfiguration(.init(paletteColors: colors))
+                symbol?.draw(in: list ? NSRect(x: bounds.width - (item.showsReturn ? 48 : 24), y: 15, width: 14, height: 14)
+                          : NSRect(x: rect.maxX - 14, y: rect.minY, width: 14, height: 14))
+            }
+            if list && item.showsReturn {
+                NSImage(systemSymbolName: "return", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(paletteColors: [.secondaryLabelColor]))?
+                    .draw(in: NSRect(x: bounds.width - 24, y: 15, width: 14, height: 14))
+            }
+        }
         var payload = ""
-        var preview = NSImage()
+        var symbol: String?
         var click: (() -> Void)?
         var acceptsDrop: (([String]) -> Bool)?
         var drop: (([String]) -> Bool)?
@@ -34,6 +95,11 @@ struct AppLibraryDragSource: NSViewRepresentable {
         var iconPlacement: IconPlacement = .grid
         var motionEnabled = true
         var reduceMotion = false
+        var dragging: ((Bool) -> Void)?
+        private static let targets = NSHashTable<SourceView>.weakObjects()
+        func registerDestination() {
+            if drop != nil { Self.targets.add(self) } else { Self.targets.remove(self) }
+        }
         private var pressed = false
         private var origin: NSPoint?
         private var dragged = false
@@ -65,13 +131,24 @@ struct AppLibraryDragSource: NSViewRepresentable {
                 return
             }
             setPressed(false)
+            if !dragged { dragging?(true) }
             dragged = true
             updateTarget(event.locationInWindow)
             if let root = window?.contentView {
                 let point = root.convert(event.locationInWindow, from: nil)
                 if ghost == nil {
-                    let image = DragPreview(); image.image = preview; image.imageScaling = .scaleProportionallyUpOrDown
-                    image.alphaValue = 0.8; image.setAccessibilityElement(false)
+                    let image = DragPreview()
+                    if let symbol {
+                        image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                            ?? NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+                    } else {
+                        image.image = AppIconCache.shared.cached(String(payload.dropFirst("han-app:".count)))
+                            ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil)
+                    }
+                    image.imageScaling = .scaleProportionallyUpOrDown
+                    image.alphaValue = 0.88; image.wantsLayer = true
+                    image.layer?.shadowOpacity = 0.22; image.layer?.shadowRadius = 5; image.layer?.shadowOffset = CGSize(width: 0, height: -3)
+                     image.setAccessibilityElement(false)
                     root.addSubview(image); ghost = image
                 }
                 ghost?.frame = NSRect(x: point.x + 8, y: point.y - 22, width: 44, height: 44)
@@ -109,31 +186,24 @@ struct AppLibraryDragSource: NSViewRepresentable {
             let accepted = commit && (target?.drop?([payload]) == true)
             guard animate, root.window?.isVisible == true else { image.removeFromSuperview(); return }
             let end = accepted ? (destination ?? home) : home
-            LauncherMotion.perform(duration: reduced ? LauncherMotion.pressDuration : LauncherMotion.resizeDuration, changes: {
+            LauncherMotion.perform(duration: reduced ? LauncherMotion.pressDuration : LauncherMotion.landingDuration, changes: {
                 if !reduced { image.animator().frame = end }
                 image.animator().alphaValue = 0
             }) { image.removeFromSuperview() }
         }
         private func updateTarget(_ point: NSPoint) {
-            let destination = window?.contentView.flatMap { root in
-                destinations(in: root).first { target in
-                    let local = target.convert(point, from: nil)
-                    // SwiftUI's unclipped hosting layers can report a visibleRect
-                    // larger than this representable. Require the row's own
-                    // bounds too, otherwise empty space can hit the first row.
-                    return target !== self && !target.isHiddenOrHasHiddenAncestor &&
-                        target.bounds.contains(local) && target.visibleRect.contains(local) &&
-                        target.acceptsDrop?([payload]) == true
-                }
+            func contains(_ target: SourceView) -> Bool {
+                guard target !== self, target.window === window, !target.isHiddenOrHasHiddenAncestor else { return false }
+                let local = target.convert(point, from: nil)
+                return target.bounds.contains(local) && target.visibleRect.contains(local)
             }
+            if let hoveredTarget, contains(hoveredTarget) { return }
+            let destination = Self.targets.allObjects.first { contains($0) && $0.acceptsDrop?([payload]) == true }
             if hoveredTarget !== destination { hoveredTarget?.targeted?(false); hoveredTarget = destination; destination?.targeted?(true) }
-        }
-        private func destinations(in view: NSView) -> [SourceView] {
-            if let source = view as? SourceView { return source.drop == nil ? [] : [source] }
-            return view.subviews.flatMap { destinations(in: $0) }
         }
         func clearDrag() {
             setPressed(false)
+            if dragged { dragging?(false) }
             hoveredTarget?.targeted?(false); hoveredTarget = nil
             ghost?.removeFromSuperview(); ghost = nil; origin = nil; dragged = false
             if let cancellation { NotificationCenter.default.removeObserver(cancellation); self.cancellation = nil }

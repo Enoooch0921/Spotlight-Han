@@ -41,7 +41,10 @@ final class HotKey {
             let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, pointer in
                 guard let pointer else { return OSStatus(eventNotHandledErr) }
                 let service = Unmanaged<HotKey>.fromOpaque(pointer).takeUnretainedValue()
-                DispatchQueue.main.async { service.action?() }
+                // Carbon normally delivers on the app event loop. Activate the editor
+                // before the next queued keystroke, including on a cold presentation.
+                if Thread.isMainThread { service.action?() }
+                else { DispatchQueue.main.async { service.action?() } }
                 return noErr
             }, 1, &specification, context, &handler)
             guard status == noErr else { return false }

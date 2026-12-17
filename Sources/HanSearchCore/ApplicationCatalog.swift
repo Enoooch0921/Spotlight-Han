@@ -48,52 +48,100 @@ public enum ApplicationGroup: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+/// Built once for all applications, including all alternate spellings.
+public struct ApplicationQuery: Sendable {
+    fileprivate struct Pattern: Sendable {
+        let terms: [(String, String)]
+        let phonetics: PhoneticSearch.Query
+        init(_ raw: String) {
+            let words = ChineseSearch.matchingTerms(ChineseSearch.normalized(raw))
+            terms = words.map { ($0, ChineseSearch.compactKey(normalized: $0)) }
+            phonetics = PhoneticSearch.Query(words.joined(separator: " "))
+        }
+    }
+    fileprivate let primary: Pattern
+    fileprivate let correction: SearchLexicon.TitleQuery
+    fileprivate let keyboard: ZhuyinKeyboard.Query?
+    fileprivate let alternatives: [(SearchSupplement, Pattern)]
+    public var isEmpty: Bool { primary.terms.isEmpty }
+    public init(_ raw: String) {
+        primary = Pattern(raw)
+        correction = SearchLexicon.TitleQuery(raw)
+        keyboard = ZhuyinKeyboard.Query(raw)
+        alternatives = SearchLexicon.current.alternatives(for: raw).map { ($0, Pattern($0.query)) }
+    }
+}
+
+public enum ApplicationMatch: Sendable {
+    case primary, supplement(SearchSupplement)
+}
+
 public struct InstalledApplication: Identifiable, Sendable, Hashable {
     public let url: URL
     public let name: String
     public let bundleID: String?
     public let declaredCategory: String?
-    public var id: String { url.path }
-    public var isSystemApplication: Bool { url.path.hasPrefix("/System/Applications/") || bundleID == "com.apple.Safari" }
+    // The browser asks for these paths on every selection, layout, and drag.
+    // Keep the original path identity even if the search item resolves a link.
+    public let id: String
+    public var isSystemApplication: Bool { id.hasPrefix("/System/Applications/") || bundleID == "com.apple.Safari" }
     public var preferenceID: String { if let bundleID, !bundleID.isEmpty { return bundleID }; return id }
     public var group: ApplicationGroup { ApplicationGroup.declared(declaredCategory) }
     private let folded: [String]
     private let compact: [String]
     public let aliases: [String]
+    private let foldedAliases: Set<String>
     private let phonetics: [PhoneticSearch]
-    public init(url: URL, name: String, bundleID: String? = nil, declaredCategory: String? = nil) {
+    public let searchItem: SearchItem
+    public var compactName: String { compact[0] }
+    public func hasAlias(normalized: String) -> Bool { foldedAliases.contains(normalized) }
+    public init(url: URL, name: String, bundleID: String? = nil, declaredCategory: String? = nil, alternateNames: [String] = []) {
         self.url = url; self.name = name; self.bundleID = bundleID; self.declaredCategory = declaredCategory
-        let translatedNames = ApplicationAliases.localizedNames(bundleID: bundleID)
-        folded = ([name, url.deletingPathExtension().lastPathComponent, bundleID ?? ""] + translatedNames).map(ChineseSearch.normalized)
-        compact = folded.map(ChineseSearch.applicationKey)
-        aliases = ApplicationAliases.aliases(name: name, bundleID: bundleID)
-        phonetics = ([name] + translatedNames).map(PhoneticSearch.init)
+        id = url.path
+        let title = ChineseSearch.normalized(name)
+        var seen = Set([title])
+        let otherNames = (ApplicationAliases.localizedNames(bundleID: bundleID) + alternateNames)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert(ChineseSearch.normalized($0)).inserted }
+        folded = [title] + ([url.deletingPathExtension().lastPathComponent, bundleID ?? ""] + otherNames).map(ChineseSearch.normalized)
+        compact = folded.map { ChineseSearch.compactKey(normalized: $0) }
+        aliases = ApplicationAliases.aliases(name: name, bundleID: bundleID) + otherNames
+        foldedAliases = Set(aliases.map(ChineseSearch.normalized))
+        phonetics = ([name] + otherNames).map(PhoneticSearch.init)
+        // Resolve path and bundle identity during the background catalog scan.
+        // A broad query must not re-stat every matching package.
+        let identifier = bundleID.flatMap { $0.isEmpty ? nil : $0 } ?? id
+        var item = SearchItem(url: url, name: name, source: "App・繁簡比對", applicationIdentifier: identifier, applicationAliases: aliases)
+        item.catalogName = title
+        searchItem = item
     }
-    public func matches(_ query: String) -> Bool {
-        matches(terms: ChineseSearch.terms(ChineseSearch.normalized(query)))
-    }
-    public func matches(terms: [String]) -> Bool {
-        primaryMatches(terms: terms) || supplement(for: terms.joined(separator: " ")) != nil
-    }
-    public func primaryMatches(_ query: String) -> Bool {
-        primaryMatches(terms: ChineseSearch.terms(ChineseSearch.normalized(query)))
-    }
-    private func primaryMatches(terms: [String]) -> Bool {
-        let phoneticQuery = PhoneticSearch.Query(terms.joined(separator: " "))
-        if !terms.isEmpty && phonetics.contains(where: { $0.matches(phoneticQuery) }) { return true }
-        return terms.allSatisfy { term in
-            if ApplicationAliases.matches(term, aliases: aliases) { return true }
-            if folded.contains(where: { $0.contains(term) }) { return true }
-            let value = ChineseSearch.applicationKey(term)
-            return !value.isEmpty && compact.contains { $0.contains(value) }
+    public func matches(_ query: String) -> Bool { match(ApplicationQuery(query)) != nil }
+    public func matches(terms: [String]) -> Bool { matches(terms.joined(separator: " ")) }
+    public func primaryMatches(_ query: String) -> Bool { primaryMatches(ApplicationQuery.Pattern(query)) }
+    private func primaryMatches(_ pattern: ApplicationQuery.Pattern) -> Bool {
+        if !pattern.terms.isEmpty && phonetics.contains(where: { $0.matches(pattern.phonetics) }) { return true }
+        return pattern.terms.allSatisfy { term, key in
+            foldedAliases.contains(term) || folded.contains { $0.contains(term) } ||
+                (!key.isEmpty && compact.contains { $0.contains(key) })
         }
     }
-    public func supplement(for query: String) -> SearchSupplement? {
-        guard !primaryMatches(query) else { return nil }
-        if let keyboard = ZhuyinKeyboard.Query(query), phonetics.contains(where: { keyboard.matches($0) }) { return keyboard.supplement }
-        return TaiwanVocabulary.alternatives(for: query).first { primaryMatches($0.query) }
+    public func match(_ query: ApplicationQuery) -> ApplicationMatch? {
+        if primaryMatches(query.primary) { return .primary }
+        if let keyboard = query.keyboard, phonetics.contains(where: { keyboard.matches($0) }) {
+            return .supplement(keyboard.supplement)
+        }
+        for (alternative, pattern) in query.alternatives where primaryMatches(pattern) {
+            return .supplement(alternative)
+        }
+        if let first = phonetics.first, let reason = query.correction.correction(for: name, phonetics: first) {
+            return .supplement(reason)
+        }
+        return nil
     }
-    public var searchItem: SearchItem { SearchItem(url: url, name: name, source: "App・繁簡比對", applicationIdentifier: preferenceID) }
+    public func supplement(for query: String) -> SearchSupplement? {
+        if case let .supplement(result) = match(ApplicationQuery(query)) { return result }
+        return nil
+    }
     public func searchItem(query: String) -> SearchItem {
         supplement(for: query).map { searchItem.supplemented(by: $0) } ?? searchItem
     }
@@ -102,23 +150,26 @@ public struct InstalledApplication: Identifiable, Sendable, Hashable {
 public enum ApplicationCatalog {
     /// Only conventional application folders. Packages are not traversed, so helper
     /// apps embedded in a main app do not clutter the browsing list.
+    public static var defaultRoots: [URL] { [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")] }
     public static func scan(roots: [URL]? = nil) -> [InstalledApplication] {
-        let roots = roots ?? [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        let roots = roots ?? defaultRoots
         var apps: [String: InstalledApplication] = [:]
         for root in roots {
             guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in enumerator where url.pathExtension.lowercased() == "app" {
                 guard let bundle = Bundle(url: url) else { continue }
-                var name = (bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
-                    ?? (bundle.localizedInfoDictionary?["CFBundleName"] as? String)
-                    ?? (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
-                    ?? (bundle.infoDictionary?["CFBundleName"] as? String)
-                    ?? url.deletingPathExtension().lastPathComponent
+                // Keep every declared name: an English display name can coexist
+                // with a Chinese bundle name, as in Tencent Meeting.
+                var names = [bundle.localizedInfoDictionary, bundle.infoDictionary].flatMap { info in
+                    ["CFBundleDisplayName", "CFBundleName"].compactMap { info?[$0] as? String }
+                }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                var name = names.first ?? url.deletingPathExtension().lastPathComponent
                 if name == "AudioPluginHost", bundle.bundleIdentifier?.lowercased().hasPrefix("com.wavesaudio.") == true {
                     name = url.deletingPathExtension().lastPathComponent
+                    names.removeAll { $0 == "AudioPluginHost" }
                 }
                 let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
-                apps[resolved] = InstalledApplication(url: URL(fileURLWithPath: resolved), name: name, bundleID: bundle.bundleIdentifier, declaredCategory: bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String)
+                apps[resolved] = InstalledApplication(url: URL(fileURLWithPath: resolved), name: name, bundleID: bundle.bundleIdentifier, declaredCategory: bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String, alternateNames: names)
             }
         }
         return apps.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

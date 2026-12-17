@@ -4,3 +4,14 @@ work/
 outputs/
 .DS_Store
 node_modules/
+
+# Signing material is provisioned locally, never bundled with source.
+*.certSigningRequest
+*.p8
+*.p12
+*.pfx
+*.key
+*.cer
+*.pem
+*.mobileprovision
+*.provisionprofile

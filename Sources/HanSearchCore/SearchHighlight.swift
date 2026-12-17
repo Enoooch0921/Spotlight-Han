@@ -2,13 +2,16 @@ import Foundation
 
 /// Match using the search engine's folding, and return ranges in the unchanged original text.
 public enum SearchHighlight {
+    static func firstRange(in text: String, query: String) -> NSRange? {
+        matchingRanges(in: text, query: query, firstOnly: true).first
+    }
     public static func ranges(in text: String, query: String) -> [NSRange] {
         matchingRanges(in: text, query: query, firstOnly: false)
     }
 
     private static func matchingRanges(in text: String, query: String, firstOnly: Bool) -> [NSRange] {
         if let ranges = ModelSearch.ranges(in: text, query: query, firstOnly: firstOnly) { return ranges }
-        let terms = Array(Set(ChineseSearch.terms(ChineseSearch.normalized(String(query.prefix(200))))))
+        let terms = Array(Set(ChineseSearch.matchingTerms(ChineseSearch.normalized(String(query.prefix(200))))))
         guard !text.isEmpty, !terms.isEmpty else { return [] }
         let folded = ChineseSearch.normalized(text)
         let searchable = folded as NSString

@@ -29,5 +29,9 @@ public struct SourceConnectionQueue: Sendable {
     @discardableResult public mutating func discardPending() -> [Request] {
         let discarded = pending; pending.removeAll(); return discarded
     }
+    public mutating func remove(_ source: SearchMode) {
+        pending.removeAll { $0.source == source }
+        if active?.source == source { active = nil }
+    }
     public mutating func cancelAll() { active = nil; pending.removeAll() }
 }

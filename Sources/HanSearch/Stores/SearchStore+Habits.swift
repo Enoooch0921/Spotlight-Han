@@ -4,7 +4,7 @@ import HanSearchCore
 extension SearchStore {
     func habitCandidate(_ item: SearchItem) -> HabitCandidate {
         let identity = item.isApplication ? "app:" + (item.applicationIdentifier ?? item.url.path) : "file:" + item.id
-        return HabitCandidate(id: item.id, identity: identity, title: item.name, kind: item.isApplication ? .app : .file, aliases: (item.isApplication ? ApplicationAliases.aliases(name: item.name, bundleID: item.applicationIdentifier) : []) + aliases.aliases(for: identity))
+        return HabitCandidate(id: item.id, identity: identity, title: item.name, kind: item.isApplication ? .app : .file, aliases: item.rankingAliases + aliases.aliases(for: identity), foldedTitle: item.catalogName)
     }
     func habitCandidate(_ item: QuickResult) -> HabitCandidate? {
         let kinds: [(String, SearchResultKind)] = [("note:", .note), ("contact:", .contact), ("event:", .calendar), ("reminder:", .reminder), ("mail:", .mail), ("shortcut:", .shortcut)]
@@ -15,9 +15,23 @@ extension SearchStore {
         let primaryQuickResults = allQuickResults.filter { $0.id != translationResult?.id }
         let translationIDs = translationResult.map { [$0.id] } ?? []
         let original = primaryQuickResults.map(\.id) + results.map(\.id) + translationIDs
-        let supplements = Set(primaryQuickResults.filter { $0.supplement != nil }.map(\.id) + results.filter { $0.supplement != nil }.map(\.id))
+        // Between keystrokes there is often only a calculator value, or no
+        // result yet. File rows still need the visibility checks below.
+        if results.isEmpty && primaryQuickResults.count <= 1 { return original }
+        var priorities: [String: Int] = [:]
+        for item in primaryQuickResults { priorities[item.id] = item.supplement?.kind.priority }
+        for item in results { priorities[item.id] = item.supplement?.kind.priority }
+        let lowered = habits.history.loweredFiles(query: query, ids: results.map(\.id))
+        func applyCorrections(_ ids: [String]) -> [String] {
+            guard !lowered.isEmpty || (!favorites.isEmpty && fileSort == .relevance) else { return ids }
+            let ordinary = ids.filter { !lowered.contains($0) }
+            if favorites.isEmpty || fileSort != .relevance { return ordinary + ids.filter(lowered.contains) }
+            return ordinary.filter(favorites.contains) + ordinary.filter { !favorites.contains($0) } + ids.filter(lowered.contains)
+        }
         func primaryFirst(_ ids: [String]) -> [String] {
-            ids.filter { !supplements.contains($0) } + ids.filter { supplements.contains($0) }
+            if priorities.isEmpty { return applyCorrections(ids) }
+            let groups = Dictionary(grouping: ids) { priorities[$0] ?? 0 }
+            return groups.keys.sorted().flatMap { applyCorrections(groups[$0] ?? []) }
         }
         // Explicit calendar chronology and clipboard order remain authoritative.
         guard mode != .clipboard else { return original }
@@ -25,8 +39,8 @@ extension SearchStore {
         let candidates = primaryQuickResults.compactMap { habitCandidate($0) } + results.map { habitCandidate($0) }
         let eligible = Set(candidates.map(\.id))
         let fixed = primaryQuickResults.filter { !eligible.contains($0.id) }.map(\.id)
-        var ranked = habits.ordered(candidates, query: query)
-        let model = ModelSearch.Query(query)
+        var ranked = habits.ordered(candidates, query: matchText)
+        let model = ModelSearch.Query(matchText)
         if model.isIdentifier {
             var tiers: [String: Int] = [:]
             for item in results {

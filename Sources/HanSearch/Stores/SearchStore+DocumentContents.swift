@@ -3,7 +3,7 @@ import HanSearchCore
 
 extension SearchStore {
     func cacheDocumentFilenameMatches() {
-        documentFilenameMatches = Set(results.filter { $0.source == "文件・系統索引" && ModelSearch.matches($0.name, query: query) }.map(\.id))
+        documentFilenameMatches = Set(results.filter { $0.source == "文件・系統索引" && ModelSearch.matches($0.name, query: matchText) }.map(\.id))
     }
     func isOtherIndexedResult(_ item: SearchItem) -> Bool {
         guard item.source == "文件・系統索引", item.excerpt.isEmpty else { return false }
@@ -20,8 +20,14 @@ extension SearchStore {
     func resetDocumentVerification() {
         documentVerificationTask?.cancel(); documentVerificationTask = nil
         documentVerificationGeneration = UUID(); documentVerificationQuery = ""; documentVerificationStarted = Date()
-        documentPreviews = [:]; documentFilenameMatches = []; verifyingDocumentContents = false; showOtherIndexedResults = false
-        documentVerificationCompleted = 0; documentVerificationTotal = 0
+        // Keep generation invalidation unconditional. Publishing an unchanged
+        // value invalidates every subscriber even for a filename-only edit.
+        if !documentPreviews.isEmpty { documentPreviews = [:] }
+        documentFilenameMatches = []
+        if verifyingDocumentContents { verifyingDocumentContents = false }
+        if showOtherIndexedResults { showOtherIndexedResults = false }
+        if documentVerificationCompleted != 0 { documentVerificationCompleted = 0 }
+        if documentVerificationTotal != 0 { documentVerificationTotal = 0 }
     }
     func resetDocumentVerificationIfNeeded(query: String) {
         if query != documentVerificationQuery || Date().timeIntervalSince(documentVerificationStarted) >= 60 || ![SearchMode.all, .contents].contains(mode) || composerMode != nil {
@@ -33,10 +39,12 @@ extension SearchStore {
         let token = UUID(); documentVerificationGeneration = token; documentVerificationQuery = query
         let candidates = results.filter { $0.source == "文件・系統索引" && $0.excerpt.isEmpty }
         let items = candidates.filter { documentPreviews[$0.id] == nil }
-        documentVerificationTotal = candidates.count
-        documentVerificationCompleted = candidates.count - items.count
-        guard !items.isEmpty else { verifyingDocumentContents = false; return }
-        verifyingDocumentContents = true
+        let completed = candidates.count - items.count
+        if documentVerificationTotal != candidates.count { documentVerificationTotal = candidates.count }
+        if documentVerificationCompleted != completed { documentVerificationCompleted = completed }
+        let hasPendingReads = !items.isEmpty
+        if verifyingDocumentContents != hasPendingReads { verifyingDocumentContents = hasPendingReads }
+        guard hasPendingReads else { return }
         let loader = documentPreviewLoader
         // Inspect candidates independently of scroll position. Only two reads run at once.
         documentVerificationTask = Task { [weak self] in

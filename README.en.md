@@ -6,7 +6,15 @@
 
 An open-source macOS Spotlight alternative with Traditional/Simplified Chinese matching and an independent local filename index.
 
-[Download Apple Silicon DMG](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.1.1/Spotlight-Han-1.1.1-macOS-arm64.dmg) · [Releases / ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases) · [Report an issue](https://github.com/Enoooch0921/Spotlight-Han/issues)
+**[Download v1.2.0 for Apple Silicon (DMG)](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.dmg)** · [ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.zip) · [SHA-256](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/SHA256SUMS.txt) · [Release notes](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0) · [Report an issue](https://github.com/Enoooch0921/Spotlight-Han/issues)
+
+macOS 14 or later · Signed with Developer ID · Notarized by Apple
+
+## What's new in v1.2.0
+
+- Type `上個月修改的 Word 文件` to find Word documents modified last month. Click a filter to change the date or file type.
+- Preview PDF matches, speaker notes and subtitle timestamps beside your results. Jump to a matching line in a paired video.
+- Press **⌘K** to copy a path, save a favorite or assign a search alias.
 
 ## The problem
 
@@ -14,7 +22,7 @@ A file is named `会议记录.docx`, but you type `會議記錄`. A Word documen
 
 Han matches both Chinese scripts while keeping original filenames and text. Filename and video search uses its own index of folders you select. Document text is indexed locally in selected folders and persisted across launches. Spotlight is an optional supplement, disabled by default.
 
-Six explicit Taiwan/Mainland wording pairs, such as 隨身碟/U盤 and 列印/打印, also match as lower-priority supplements. This is not unrestricted synonym or typo search: `影片` and `視頻` are not automatically treated as the same word.
+In v1.2, Han recognizes regional vocabulary such as 影片/視頻 and 隨身碟/U盤. Add your own word pairs in Search Settings. Secondary matches explain which alternative, homophone or spelling matched.
 
 New users get an optional in-app guide. The guide has six steps with separate Pinyin and Zhuyin app examples, covering search examples, shortcuts and resume behavior, file scopes, personal sources, everyday tools and a real setup summary. Replay it from the menu or Updates & About.
 
@@ -22,7 +30,7 @@ New users get an optional in-app guide. The guide has six steps with separate Pi
 
 - Launch apps and search filenames, videos, Word/PDF/PowerPoint/Excel/text content, with visible cross-script keyword highlights and hit-centred excerpts.
 - Index images and scanned PDF pages locally with Apple Vision, retaining cross-script excerpts and PDF page numbers. OCR defaults to external power, slows during use and pauses for low power, elevated temperature, running Logic Pro/Final Cut Pro or detected audio activity. This is conservative scheduling; editing/recording workload energy comparisons are not yet available.
-- Select a file and press Space to preview it. PDFs jump to indexed hit pages and highlight text; other supported formats use Quick Look. Normal typing spaces remain available.
+- Select a file and press Space to preview it. PDFs jump to indexed hit pages and highlight text. Short text files and subtitles scroll to the first highlighted match. Other supported formats open in Quick Look. Normal typing spaces remain available.
 - Recover standard Zhuyin keyboard app queries such as `rnr` for 計算機 when you forgot to switch input methods; exact query matches stay ahead.
 - Convert Taiwan units (`20坪換平方公尺`, `3台斤換公斤`), ROC years (`115年` → 2026) and natural temperature queries. Bare degrees follow the system temperature preference unless overridden in Han.
 - Search authorised Notes, Contacts, Calendar, Reminders and a limited Mail scope. Source status distinguishes fresh data, stale/partial copies and failed reads, with timestamps.
@@ -36,7 +44,20 @@ Date parsing uses a bundled, pinned [Chrono](https://github.com/wanasit/chrono) 
 
 ## Install and try
 
-**v1.1.1 is the current stable release for Apple Silicon, verified on macOS 26.6.1.** Open the DMG and drag Spotlight Han to Applications, or use the ZIP. The current build is ad hoc signed and **not Developer ID signed or Apple-notarised**; Gatekeeper may prevent a downloaded copy from opening. Packaging as a DMG does not change this. Users who need a trusted, notarised installer should wait for that distribution, or developers can build the source themselves.
+Open the DMG and drag Spotlight Han to Applications. If you are upgrading, quit Han from the menu bar first. macOS may request permissions again when you switch from an older signing identity. Press **Control + Option + Space** to search.
+
+- On first open, the Apps panel expands before the grid and sidebar finish loading. You can keep typing or switch categories while it loads.
+- Press ↓ in Apps to enter the grid. Hold an arrow key to move through it. Use the Grid and List buttons at the top right to change the layout without losing the selected app.
+- Click Apps or File Names again to collapse the panel. Click outside to dismiss it. The launcher opens on the display under the pointer. With an empty query, switching to File Names and back keeps the selected app and scroll position. If you collapse the grid and dismiss the launcher, reopening within three seconds reuses the grid.
+- Typing or deleting cancels the previous search. File sorting and preview controls briefly stay in place while results refresh. You can no longer open or drag a stale result. You can clear the query and switch to Apps or File Names while results are still expanding. The panel keeps the new size and the search field stays focused.
+- Try 今年三月的教會簡報 (church presentations from March) or 超過 1GB 的影片 (videos over 1 GB). Edit a filter by clicking its label or remove it with ×.
+- Press **⌘K** or right-click to copy a match, save a favorite, inspect indexing, set an alias or move a regular file on the same volume. Use the sidebar button for a split preview.
+- Selected full-text folders support Word paragraphs, PDF hits, slide notes, spreadsheet cells and SRT/VTT timecodes. Use Play to start a compatible video with the same base name in the same folder.
+- Adding common folders preserves your separate Spotlight setting. Favorites store file paths locally and only influence existing results.
+
+[Release notes](docs/releases/v1.2.0.md) · [Validation and limits](docs/validation/README.md) · [Preparing a signed build](docs/distribution.md)
+
+## Build from source
 
 With an SDK for macOS 26 and Swift 5.9 or later:
 

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import HanSearchCore
 
 actor NoteFixture {
@@ -83,7 +84,8 @@ actor NoteFixture {
         store.openSelection(); store.query = "changed while opening"
         try await waitUntil("Successful Note open did not record the original query") { store.habits.history.entries.count == 2 }
         precondition(store.habits.history.entries.count == 2)
-        store.query = "logicpro"; store.selection = quickNote.id; store.openSelection()
+        store.query = "logicpro"; store.results = [result]; store.quickResults = [quickNote]
+        store.selection = quickNote.id; store.openSelection()
         try await waitUntil("Repeated Note opening did not affect ranking") { store.allIDs.first == quickNote.id }
         precondition(store.allIDs.first == quickNote.id, "Learned Notes must cross the App/file section boundary")
         let calculator = QuickResult(id:"calculator",title:"2",subtitle:"",symbol:"equal",action:.details("fixture"))
@@ -91,7 +93,15 @@ actor NoteFixture {
         precondition(store.allIDs.first == calculator.id)
         let translation = QuickResult(id:"translation",title:"測試翻譯",subtitle:"",symbol:"translate",action:.copy("測試翻譯"))
         let primaryBeforeTranslation = store.allIDs
+        var publications = 0, layouts = 0
+        let observation = store.objectWillChange.sink { publications += 1 }
+        store.onLayoutChanged = { layouts += 1 }
+        for _ in 0..<10 { store.setTranslation(nil) }
+        precondition(publications == 0 && layouts == 0)
         store.setTranslation(translation)
+        precondition(publications == 1 && layouts == 1)
+        observation.cancel()
+        store.onLayoutChanged = nil
         precondition(store.primaryResultIDs == primaryBeforeTranslation && store.allIDs == primaryBeforeTranslation + [translation.id], "Translation must stay after primary results in keyboard order, outside the main list")
         store.selection = primaryBeforeTranslation.last; store.moveSelection(1)
         precondition(store.selection == translation.id)
@@ -108,6 +118,7 @@ actor NoteFixture {
         precondition(preparedSource == "en", "Footer Return must preserve the language preparation action")
         print("PASS: translation accessory keyboard order, primary-list isolation, selection removal and language setup action; no clipboard or personal data changed")
         store.mode = .calendar
+        store.quickResults = [calculator, quickNote]; store.results = [result]
         precondition(store.allIDs == store.allQuickResults.map(\.id) + store.results.map(\.id))
         store.habits.clear(); precondition(store.habits.history.entries.isEmpty)
         let aliases = SearchAliasStore(defaults: defaults)
@@ -119,7 +130,12 @@ actor NoteFixture {
         precondition(aliasReload.matchingTargets("myalias") == ["app:fixture"])
         precondition(aliasReload.matchingTargets("短剧") == ["app:fixture"])
         precondition(aliasReload.matchingTargets("myali").isEmpty)
+        precondition(aliasReload.set(["短剧"], for: "file:second"))
+        precondition(aliasReload.matchingTargets(" 短劇 ") == ["file:second", "app:fixture"])
         precondition(aliasReload.set([], for: "app:fixture") && aliasReload.matchingTargets("myalias").isEmpty)
+        precondition(aliasReload.matchingTargets("短劇") == ["file:second"])
+        precondition(aliasReload.set(["週報"], for: "file:second"))
+        precondition(aliasReload.matchingTargets("短劇").isEmpty && aliasReload.matchingTargets("週报") == ["file:second"])
         print("PASS: per-query choices, general type preferences, cross-type keyboard/display order, exact-match protection, salted persistence without raw text, disable/clear, stale/bounded history, successful-only file/Note opening and original-query capture; fake openers only")
     }
 }

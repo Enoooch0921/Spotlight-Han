@@ -5,6 +5,7 @@ import SwiftUI
 struct TranslationExpansion: View {
     let text: String
     let expanded: Bool
+    var measured: (CGFloat) -> Void = { _ in }
     @Environment(\.launcherMotionEnabled) private var motionEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var textHeight: CGFloat = 20
@@ -23,12 +24,12 @@ struct TranslationExpansion: View {
         }
         .padding(.top, 8)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { contentHeight = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { contentHeight = $0; measured($0) }
         .frame(height: expanded ? contentHeight : 0, alignment: .top)
         .clipped()
         .animation(reduceMotion ? nil : LauncherMotion.structure(enabled: motionEnabled), value: expanded)
         .opacity(expanded ? 1 : 0)
-        .animation(LauncherMotion.feedback(enabled: motionEnabled, pressed: reduceMotion), value: expanded)
+        .animation(LauncherMotion.opacity(enabled: motionEnabled, reduceMotion: reduceMotion), value: expanded)
         .allowsHitTesting(expanded)
         .accessibilityHidden(!expanded)
     }

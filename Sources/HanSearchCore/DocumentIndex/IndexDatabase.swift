@@ -25,6 +25,9 @@ final class IndexDatabase {
             try execute("CREATE TABLE IF NOT EXISTS scan_state(root TEXT PRIMARY KEY, incomplete INTEGER NOT NULL)")
             if !(try rows("PRAGMA table_info(documents)")).contains(where: { $0[1] == "extraction" }) { try execute("ALTER TABLE documents ADD COLUMN extraction INTEGER NOT NULL DEFAULT 0") }
             try execute("CREATE TABLE IF NOT EXISTS document_pages(path TEXT NOT NULL, page INTEGER NOT NULL, body TEXT NOT NULL, ocr INTEGER NOT NULL, reason TEXT, PRIMARY KEY(path,page))")
+            if !(try rows("PRAGMA table_info(documents)")).contains(where: { $0[1] == "anchors" }) {
+                try execute("ALTER TABLE documents ADD COLUMN anchors TEXT")
+            }
             try execute("PRAGMA user_version=2")
             let pageSize = Int64(try rows("PRAGMA page_size").first?.first ?? "4096") ?? 4096
             try execute("PRAGMA max_page_count=\(max(32, limit / pageSize))")
@@ -39,16 +42,35 @@ final class IndexDatabase {
         }
     }
     func rows(_ sql: String, _ values: [String?] = []) throws -> [[String]] {
+        var rows: [[String]] = []
+        try visit(sql, values) { row in rows.append(row); return true }
+        return rows
+    }
+
+    /// Stream one row at a time. The caller may stop before reading large bodies later in the result set.
+    func visit(_ sql: String, _ values: [String?], cancellation: ProcessCancellation? = nil,
+               _ consume: ([String]) throws -> Bool) throws {
+        if let cancellation {
+            sqlite3_progress_handler(handle, 2048, { context in
+                guard let context else { return 0 }
+                return Unmanaged<ProcessCancellation>.fromOpaque(context).takeUnretainedValue().isCancelled ? 1 : 0
+            }, Unmanaged.passUnretained(cancellation).toOpaque())
+        }
+        defer {
+            if let cancellation { sqlite3_progress_handler(handle, 0, nil, nil); _fixLifetime(cancellation) }
+        }
         try statement(sql, values) { statement in
-            var rows: [[String]] = []
             while true {
+                if cancellation?.isCancelled == true { throw CancellationError() }
                 let code = sqlite3_step(statement)
-                if code == SQLITE_DONE { return rows }
+                if code == SQLITE_DONE { return }
+                if code == SQLITE_INTERRUPT { throw CancellationError() }
                 guard code == SQLITE_ROW else { throw failure(code) }
-                rows.append((0..<sqlite3_column_count(statement)).map { i in
+                let row: [String] = (0..<sqlite3_column_count(statement)).map { i in
                     guard let text = sqlite3_column_text(statement, i) else { return "" }
                     return String(decoding: UnsafeBufferPointer(start: text, count: Int(sqlite3_column_bytes(statement, i))), as: UTF8.self)
-                })
+                }
+                if try !consume(row) { return }
             }
         }
     }

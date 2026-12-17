@@ -48,11 +48,59 @@ public enum ChineseSearch {
 
     /// App names commonly omit word separators when typed into a launcher.
     public static func applicationKey(_ text: String) -> String {
-        normalized(text).filter { !$0.isWhitespace && !"-_.".contains($0) }
+        compactKey(normalized: normalized(text))
+    }
+
+    static func compactKey(normalized: String) -> String {
+        normalized.filter { !$0.isWhitespace && !"-_.".contains($0) }
     }
 
     public static func terms(_ text: String) -> [String] {
         text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    /// Keep periods in filenames, apostrophes and programming language names
+    /// intact. Split CJK/Latin joins and typographic separators in free text.
+    static func matchingTerms(_ folded: String) -> [String] {
+        let ordinary = terms(folded)
+        guard folded.utf8.count <= 1200 else { return ordinary }
+        var words = [String]()
+        for word in ordinary {
+            var start = word.startIndex
+            var previousHan: Bool?
+            for i in word.indices {
+                let c = word[i]
+                if "-_—–‐‑·・，,、。:：()「」【】".contains(c) {
+                    if start < i { words.append(String(word[start..<i])) }
+                    start = word.index(after: i); previousHan = nil
+                    continue
+                }
+                let han = c.unicodeScalars.first.map { (0x3400...0x9fff).contains($0.value) } ?? false
+                if let previousHan, previousHan != han, start < i, c.isLetter || c.isNumber {
+                    words.append(String(word[start..<i])); start = i
+                }
+                previousHan = han || c.isASCII && (c.isLetter || c.isNumber) ? han : nil
+            }
+            if start < word.endIndex { words.append(String(word[start...])) }
+        }
+        return words.isEmpty || words.count > 16 ? ordinary : words
+    }
+
+    /// Amortize Foundation's transform setup across short, independent titles.
+    /// A control delimiter breaks linguistic context. Unexpected output falls
+    /// back to per-title conversion, including any literal delimiter in a name.
+    static func normalizeTitles(_ names: [String]) -> [String] {
+        guard names.count > 1 else { return names.map(normalized) }
+        var output = [String]()
+        output.reserveCapacity(names.count)
+        for i in stride(from: 0, to: names.count, by: 128) {
+            let group = names[i..<min(names.count, i+128)]
+            let joined = group.joined(separator: "\u{1F}")
+            let parts = normalized(joined).split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            if parts.count == group.count { output.append(contentsOf: parts.map(String.init)) }
+            else { output.append(contentsOf: group.map(normalized)) }
+        }
+        return output
     }
 
     public static func matches(_ text: String, query: String) -> Bool {

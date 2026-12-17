@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OnboardingWelcomePage: View {
+    @Environment(\.launcherMotionEnabled) private var motion
     @State private var example = 0
     private let queries = ["會議記錄", "台北出差", OnboardingAppInput.pinyin.query, OnboardingAppInput.zhuyin.query]
     var body: some View {
@@ -28,7 +29,8 @@ struct OnboardingWelcomePage: View {
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.left").foregroundStyle(.tertiary)
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            }.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }.animation(motion ? LauncherMotion.results : nil, value: example)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.06)))
                 .shadow(color: .black.opacity(0.06), radius: 18, y: 8)
             HStack {

@@ -55,17 +55,21 @@ struct TranslationBridge: View {
         return (locale.localizedString(forIdentifier: source) ?? source) + " → " + (locale.localizedString(forIdentifier: store.translationTarget) ?? store.translationTarget)
     }
     @MainActor private func translateAutomatic() async {
-        token = UUID(); configuration = nil; store.setTranslation(nil)
+        if configuration != nil { token = UUID(); configuration = nil }
+        store.setTranslation(nil)
         let query = currentQuery, request = requestID
-        guard store.composerMode == nil, store.translationEnabled, [.all, .apps, .names, .videos, .contents].contains(store.mode), query.count >= 2, query.count <= 200,
-              query.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 2,
+        guard !store.parsedFileQuery.active, store.composerMode == nil, store.translationEnabled, [.all, .apps, .names, .videos, .contents].contains(store.mode), query.count >= 2, query.count <= 200,
+              !query.contains("://"), !query.hasPrefix("define "), !query.hasPrefix("查 "),
+              query.unicodeScalars.lazy.filter({ CharacterSet.letters.contains($0) }).prefix(2).count == 2 else { return }
+        // Defer command parsing and language detection until input has settled.
+        // The search paths for files, apps and commands still run immediately.
+        do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+        guard !Task.isCancelled, request == requestID, currentQuery == query,
               !CurrencyQuery.isCurrencyQuery(query), TaskCommandParser.parse(query) == nil, SystemSettingsCatalog.results(query: query).isEmpty,
               !ModelSearch.Query(query).isIdentifier,
-              !Calculator.looksLikeExpression(query), UnitConverter.convert(query) == nil,
-              !query.contains("://"), !query.hasPrefix("define "), !query.hasPrefix("查 ") else { return }
+              !Calculator.looksLikeExpression(query), UnitConverter.convert(query) == nil else { return }
         let language = store.translationSource == "auto" ? NLLanguageRecognizer.dominantLanguage(for: query) : NLLanguage(rawValue: store.translationSource)
         guard let language, Locale.Language(identifier: language.rawValue).languageCode != target.languageCode else { return }
-        do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
         let source = Locale.Language(identifier: language.rawValue)
         var status = await LocalTranslationSupport.availability().status(from: source, to: target)
         // Downloads may finish while System Settings is open. Recheck briefly before

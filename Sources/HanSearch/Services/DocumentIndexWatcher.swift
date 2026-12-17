@@ -17,11 +17,19 @@ final class DocumentIndexWatcher {
         deinit { stop() }
     }
     private final class Context: @unchecked Sendable {
-        let changed: @Sendable () -> Void
+        let changed: @Sendable (Set<String>?) -> Void
         let excluded: String
-        init(excluded: String, changed: @escaping @Sendable () -> Void) { self.excluded = excluded; self.changed = changed }
+        init(excluded: String, changed: @escaping @Sendable (Set<String>?) -> Void) { self.excluded = excluded; self.changed = changed }
     }
-    func start(roots: [URL], excluded: URL, changed: @escaping @Sendable () -> Void) {
+    func start(roots: [URL], excluded: URL, reconcile: Bool = true, changed: @escaping @Sendable () -> Void) {
+        startChanges(roots: roots, excluded: excluded, reconcile: reconcile) { _ in changed() }
+    }
+
+    /// nil signals a discontinuity that needs a complete scan.
+    func startChanges(roots: [URL], excluded: URL, reconcile: Bool = true, includeSelf: Bool = false,
+                      changed: @escaping @Sendable (Set<String>?) -> Void) {
+        // Capture the cursor before queuing setup so edits during the first scan are replayed.
+        let since = FSEventsGetCurrentEventId()
         queue.async { [state, queue] in
             let paths = roots.map { $0.resolvingSymlinksInPath().path }.sorted()
             let key = paths + [excluded.resolvingSymlinksInPath().path]
@@ -32,21 +40,34 @@ final class DocumentIndexWatcher {
             var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(box).toOpaque(), retain: { pointer in
                 guard let pointer else { return nil }; _ = Unmanaged<Context>.fromOpaque(pointer).retain(); return pointer
             }, release: { pointer in if let pointer { Unmanaged<Context>.fromOpaque(pointer).release() } }, copyDescription: nil)
-            let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
+            let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
                 guard let info else { return }
                 let box = Unmanaged<Context>.fromOpaque(info).takeUnretainedValue()
-                let paths = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
-                let canonical = paths.prefix(count).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
-                if canonical.contains(where: { $0 != box.excluded && !$0.hasPrefix(box.excluded + "/") }) { box.changed() }
+                let reset = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped |
+                    kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged |
+                    kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount)
+                guard let list = unsafeBitCast(paths, to: NSArray.self) as? [String], list.count == count,
+                      !(0..<count).contains(where: { flags[$0] & reset != 0 }) else { box.changed(nil); return }
+                // FSEvents reports physical paths. Foundation uses /var and /tmp for
+                // existing paths, but cannot normalize the deleted half of a rename.
+                let canonical = list.map { path in
+                    if path.hasPrefix("/private/var/") || path.hasPrefix("/private/tmp/") {
+                        return String(path.dropFirst("/private".count))
+                    }
+                    return path
+                }
+                let changes = Set(canonical.filter { $0 != box.excluded && !$0.hasPrefix(box.excluded + "/") })
+                if !changes.isEmpty { box.changed(changes) }
             }
-            let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagIgnoreSelf)
-            state.stream = FSEventStreamCreate(nil, callback, &context, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 2, flags)
+            var flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
+            if !includeSelf { flags |= FSEventStreamCreateFlags(kFSEventStreamCreateFlagIgnoreSelf) }
+            state.stream = FSEventStreamCreate(nil, callback, &context, paths as CFArray, since, 0.5, flags)
             if let stream = state.stream {
                 FSEventStreamSetDispatchQueue(stream, queue)
                 if FSEventStreamStart(stream) {
                     state.rootKey = key
                     // Reconcile edits made while native watcher setup was waiting.
-                    box.changed()
+                    if reconcile { box.changed(nil) }
                 } else { state.stop() }
             }
         }

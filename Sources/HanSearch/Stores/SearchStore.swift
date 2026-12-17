@@ -3,11 +3,41 @@ import SwiftUI
 import HanSearchCore
 import EventKit
 import Combine
+import Observation
+
+/// Only the focused rows, preview, selection indicator and footer observe this.
+/// Cursor movement never invalidates the entire ObservableObject.
+@MainActor @Observable final class ResultCursor {
+    @MainActor @Observable final class Row {
+        var selected: Bool
+        init(_ selected: Bool) { self.selected = selected }
+    }
+    // A lazy stack can retain dozens of rows. Only the old and new row
+    // should invalidate when holding an arrow key.
+    private let rows = NSMapTable<NSString, Row>.strongToWeakObjects()
+    // Building a new lazy row must not subscribe the enclosing stack to id.
+    @ObservationIgnored private var selectedKey: String?
+    var isRepeating = false
+    var id: String? {
+        didSet {
+            selectedKey = id
+            if let oldValue { rows.object(forKey: oldValue as NSString)?.selected = false }
+            if let id { rows.object(forKey: id as NSString)?.selected = true }
+        }
+    }
+    func row(_ key: String) -> Row {
+        if let row = rows.object(forKey: key as NSString) { return row }
+        let row = Row(selectedKey == key)
+        rows.setObject(row, forKey: key as NSString)
+        return row
+    }
+    var armed = false
+}
 
 @MainActor
 final class SearchStore: ObservableObject {
-    @Published var query = "" { didSet { if query != oldValue { previewSelectionArmed = false; dismissFilePreview?() } } }
-    @Published var mode: SearchMode = .all { didSet { if mode != oldValue { previewSelectionArmed = false; dismissFilePreview?() } } }
+    @Published var query = "" { didSet { if query != oldValue { invalidateInputResults() } } }
+    @Published var mode: SearchMode = .all { didSet { if mode != oldValue { invalidateInputResults() } } }
     @Published var reopenBehavior: SearchReopenBehavior = .timed {
         didSet { taskPreferences.set(reopenBehavior.rawValue, forKey: "searchReopenBehavior.v1") }
     }
@@ -18,28 +48,30 @@ final class SearchStore: ObservableObject {
         didSet { taskPreferences.set(defaultSearchMode.rawValue, forKey: "defaultSearchMode.v1") }
     }
     var launcherSessionOpen = false
+    @Published var headerExpanded = false
     var launcherLastDismissed: Date?
-    @Published var results: [SearchItem] = [] { didSet { cacheDocumentFilenameMatches(); refreshFileDates() } }
+    @Published var results: [SearchItem] = [] { didSet { cachedResults = nil; cacheDocumentFilenameMatches(); refreshFileDates() } }
     @Published var fileSort: FileResultSort = .relevance {
-        didSet { taskPreferences.set(fileSort.rawValue, forKey: "fileResultSort.v1"); refreshFileDates(); onLayoutChanged?() }
+        didSet { cachedResults = nil; taskPreferences.set(fileSort.rawValue, forKey: "fileResultSort.v1"); refreshFileDates(); onLayoutChanged?() }
     }
-    @Published var fileDates: [String: Date] = [:]
+    @Published var fileDates: [String: Date] = [:] { didSet { cachedResults = nil } }
     @Published var readingFileDates = false
     var fileDatesTask: Task<Void, Never>?
     var fileDatesGeneration = UUID()
-    var documentFilenameMatches = Set<String>()
-    @Published var documentPreviews: [String: DocumentPreview] = [:]
+    var documentFilenameMatches = Set<String>() { didSet { cachedResults = nil } }
+    @Published var documentPreviews: [String: DocumentPreview] = [:] { didSet { cachedResults = nil } }
     @Published var verifyingDocumentContents = false
     @Published var documentVerificationCompleted = 0
     @Published var documentVerificationTotal = 0
-    @Published var showOtherIndexedResults = false
+    @Published var showOtherIndexedResults = false { didSet { cachedResults = nil } }
     var documentVerificationTask: Task<Void, Never>?
     var documentVerificationGeneration = UUID()
     var documentVerificationQuery = ""
     var documentVerificationStarted = Date.distantPast
-    @Published var quickResults: [QuickResult] = []
-    @Published var translationResult: QuickResult?
-    @Published var currencyResults: [QuickResult] = []
+    @Published var quickResults: [QuickResult] = [] { didSet { cachedResults = nil } }
+    @Published var translationResult: QuickResult? { didSet { cachedResults = nil } }
+    @Published var translationExpanded = false { didSet { if translationExpanded != oldValue { onLayoutChanged?() } } }
+    @Published var currencyResults: [QuickResult] = [] { didSet { cachedResults = nil } }
     @Published var temperaturePreference: TemperaturePreference = .system {
         didSet { taskPreferences.set(temperaturePreference.rawValue, forKey: "temperaturePreference.v1"); search() }
     }
@@ -54,14 +86,24 @@ final class SearchStore: ObservableObject {
     var allQuickResults: [QuickResult] { currencyResults + [translationResult].compactMap { $0 } + quickResults }
     private var currencyTask: Task<Void, Never>?
     private var currencyQuery = ""
-    @Published var selection: String? { didSet { if selection != oldValue { previewSelectionChanged?() } } }
-    @Published var previewSelectionArmed = false
+    let cursor = ResultCursor()
+    var selection: String? {
+        get { cursor.id }
+        set {
+            select(newValue, repeating: false)
+        }
+    }
+    var previewSelectionArmed: Bool {
+        get { cursor.armed }
+        set { if cursor.armed != newValue { cursor.armed = newValue } }
+    }
     var toggleFilePreview: (() -> Void)?
     var dismissFilePreview: (() -> Void)?
     var previewSelectionChanged: (() -> Void)?
     @Published var searching = false
     @Published var showSearchActivity = false
     @Published var searchPhase = ""
+    var clearingIndex = false
     @Published var indexing = false
     @Published var folder: URL?
     @Published var notice = ""
@@ -116,10 +158,19 @@ final class SearchStore: ObservableObject {
     }
     @Published var hotkeyNotice = "⌃⌥Space"
     @Published var hotkeyError = "" { didSet { onLayoutChanged?() } }
+    let subtitlePlayback = SubtitlePlayback()
     let loginItem = LoginItemService()
     let appLibrary = AppLibraryStore()
     let habits: SearchHabitStore
     let aliases: SearchAliasStore
+    @Published private(set) var synonyms: [SearchLexicon.Pair] = []
+    func saveSynonyms(_ pairs: [SearchLexicon.Pair]) {
+        guard pairs.count <= 200, let data = try? JSONEncoder().encode(pairs) else { return }
+        taskPreferences.set(data, forKey: "searchSynonyms.v1")
+        synonyms = pairs
+        appLibrary.lexicon = SearchLexicon(pairs: pairs)
+        search()
+    }
     private var habitsObservation: AnyCancellable?
     private var aliasesObservation: AnyCancellable?
     let appUpdater = AppUpdateService()
@@ -145,7 +196,7 @@ final class SearchStore: ObservableObject {
     @Published var catalogRefreshing = false
     @Published var catalogCount = 0
     @Published var catalogRoots: [URL] = []
-    @Published private(set) var unavailableCatalogRoots: [URL] = []
+    @Published var unavailableCatalogRoots: [URL] = []
     var unavailableFolderCount: Int { Set(unavailableCatalogRoots.map(\.path) + fileAccess.unavailablePaths).count }
     @Published var milliseconds: Double = 0
     @Published var personalStatus: [SearchMode: String] = [:]
@@ -158,9 +209,9 @@ final class SearchStore: ObservableObject {
     private var activationObserver: AnyCancellable?
     private var localeObserver: AnyCancellable?
     private var backgroundRefreshTask: Task<Void, Never>?
-    private var eventRefreshTask: Task<Void, Never>?
+    var eventRefreshTask: Task<Void, Never>?
     @Published var autoRefreshEnabled = true {
-        didSet { sourcePreferences.set(autoRefreshEnabled, forKey: "autoRefreshSources.v1"); configureDocumentWatcher(); if autoRefreshEnabled && !indexPaused { rebuildIndex() } }
+        didSet { sourcePreferences.set(autoRefreshEnabled, forKey: "autoRefreshSources.v1"); configureDocumentWatcher(); configureCatalogWatcher(); if autoRefreshEnabled && !indexPaused { rebuildIndex() } }
     }
     @Published var connecting = Set<SearchMode>()
     @Published var authorizationInFlight = false
@@ -194,35 +245,59 @@ final class SearchStore: ObservableObject {
     var helpPresented = false
     @Published var clipboardEnabled = false { didSet { updateClipboard() } }
     var onLayoutChanged: (() -> Void)?
+    var onCategoryChanged: (() -> Void)?
+    // Only explicit, empty-query category switches know the target height
+    // before search results arrive. Leave ordinary typing on the coalesced path.
+    func chooseCategory(_ next: SearchMode) {
+        guard mode != next else { return }
+        mode = next
+        if query.isEmpty, next == .apps || next == .names || next == .all {
+            onCategoryChanged?()
+        }
+    }
     var hideLauncher: (() -> Void)?
     var dismissLauncher: (() -> Void)?
     var prepareSystemAuthorization: (() -> Void)?
+    var prepareSourceAuthorization: (() -> Void)?
+    var finishSourceAuthorization: ((_ resolved: Bool) -> Void)?
     var settingsVisibilityChanged: ((Bool) -> Void)?
-    private var sourceQueue = SourceConnectionQueue()
-    private var sourceTask: Task<Void, Never>?
-    private var connectionGeneration = UUID()
-    private var sourceReading = false
-    private var sourceOwnsAuthorization = false
-    private var batchSources: [SearchMode] = []
-    private var notesReadState: NotesReadState?
-    private var eventWorkers: [SearchMode: Task<Void, Never>] = [:]
-    private var eventWorkerTokens: [SearchMode: UUID] = [:]
+    var sourceQueue = SourceConnectionQueue()
+    var sourceTask: Task<Void, Never>?
+    var connectionGeneration = UUID()
+    var sourceReading = false
+    var sourceOwnsAuthorization = false
+    var batchSources: [SearchMode] = []
+    var notesReadState: NotesReadState?
+    var eventWorkers: [SearchMode: Task<Void, Never>] = [:]
+    var eventWorkerTokens: [SearchMode: UUID] = [:]
     private let resultOpener: (URL) -> Bool
     private let noteOpener: @Sendable (String) async throws -> Void
-    private let contentSearcher: @Sendable (String, ProcessCancellation) -> SearchResponse
+    private let contentSearcher: (@Sendable (String, ProcessCancellation) -> SearchResponse)?
     let documentPreviewLoader: @Sendable (URL, String) async -> DocumentPreview
     let fileCreationDateLoader: @Sendable (URL) async -> Date?
     var cachedGlobalQuery: String?
     var cachedGlobalContents: [SearchItem] = []
-    private let sourcePreferences: UserDefaults
-    private let sourceAccessCheck: @MainActor (SearchMode) -> Bool
-    private let eventSourceLoader: @MainActor (SearchMode) async throws -> PersonalLoad
+    let sourcePreferences: UserDefaults
+    let sourceAccessCheck: @MainActor (SearchMode) -> Bool
+    let sourceAuthorizer: @MainActor (SearchMode) async throws -> Void
+    let eventSourceLoader: @MainActor (SearchMode) async throws -> PersonalLoad
     let fileAccess: FileAccessBookmarks
-    private var entries: [CatalogEntry] = []
-    private var personal: [PersonalRecord] = []
-    private var clips: [String] = []
+    var entries: [CatalogEntry] = []
+    var personal: [PersonalRecord] = []
+    private struct Clip: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+    private var clips: [Clip] = []
+    var hasClipboardHistory: Bool { !clips.isEmpty }
     private let clipboard = ClipboardHistory()
-    private var lastRefresh = Date.distantPast
+    var lastFullCatalogScan = Date.distantPast
+    let catalogWatcher = DocumentIndexWatcher()
+    let catalogCacheURL: URL
+    var catalogChanges = Set<String>()
+    var catalogResetPending = false
+    var catalogChangeTask: Task<Void, Never>?
+    var watchedCatalogRoots: [URL] = []
     private var generation = UUID()
     private var searchTask: Task<Void, Never>?
     private var searchActivityTask: Task<Void, Never>?
@@ -234,15 +309,17 @@ final class SearchStore: ObservableObject {
     init(loadSources: Bool = true, fileAccess: FileAccessBookmarks? = nil,
          taskPreferences: UserDefaults = .standard, sourcePreferences: UserDefaults = .standard,
          sourceAccessCheck: @escaping @MainActor (SearchMode) -> Bool = { PersonalSources.isAuthorized($0) },
+         sourceAuthorizer: @escaping @MainActor (SearchMode) async throws -> Void = { try await PersonalSources.authorize($0) },
          eventSourceLoader: @escaping @MainActor (SearchMode) async throws -> PersonalLoad = { source in
              source == .calendar ? try await PersonalSources.calendar() : try await PersonalSources.reminders()
          },
          eventCalendarLoader: @escaping @MainActor () -> [TaskCalendarChoice] = { TaskService.eventCalendars() },
          resultOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) },
          noteOpener: @escaping @Sendable (String) async throws -> Void = { id in try await Task.detached { try PersonalSources.openNote(id) }.value },
-         contentSearcher: @escaping @Sendable (String, ProcessCancellation) -> SearchResponse = { query, cancellation in SearchService.searchDocumentContents(query: query, cancellation: cancellation) },
+         contentSearcher: (@Sendable (String, ProcessCancellation) -> SearchResponse)? = nil,
          documentPreviewLoader: @escaping @Sendable (URL, String) async -> DocumentPreview = { url, query in await DocumentPreviewStore.shared.preview(url: url, query: query) },
          fileCreationDateLoader: @escaping @Sendable (URL) async -> Date? = { await FileCreationDateStore.shared.date(for: $0) },
+         catalogCacheURL: URL = FileCatalog.cacheURL,
          documentIndexURL: URL = PersistentDocumentIndex.defaultURL,
          ocrResourceState: @escaping @Sendable () -> OCRResourceState = { .current() },
          ocrWorkActivity: (@Sendable () -> OCRWorkActivity)? = nil,
@@ -250,6 +327,7 @@ final class SearchStore: ObservableObject {
         self.resultOpener = resultOpener; self.noteOpener = noteOpener
         self.contentSearcher = contentSearcher
         self.documentPreviewLoader = documentPreviewLoader
+        self.catalogCacheURL = catalogCacheURL
         self.documentIndexURL = documentIndexURL
         let allowBattery = taskPreferences.bool(forKey: "documentOCRBattery.v1")
         let idleOnly = taskPreferences.bool(forKey: "documentOCRIdleOnly.v1")
@@ -268,12 +346,19 @@ final class SearchStore: ObservableObject {
         self.ocrWorkDecision = policy.decision()
         self.fileCreationDateLoader = fileCreationDateLoader
         self.fullTextInAll = taskPreferences.object(forKey: "fullTextInAll.v1") as? Bool ?? true
+        self.splitPreview = taskPreferences.bool(forKey: "splitPreview.v1")
+        self.favorites = Set(taskPreferences.stringArray(forKey: "favoriteFiles.v1") ?? [])
         self.habits = SearchHabitStore(defaults: taskPreferences)
         self.onboarding = OnboardingProgress(defaults: taskPreferences)
         self.aliases = SearchAliasStore(defaults: taskPreferences)
+        if let data = taskPreferences.data(forKey: "searchSynonyms.v1"),
+           let pairs = try? JSONDecoder().decode([SearchLexicon.Pair].self, from: data) {
+            synonyms = Array(pairs.prefix(200))
+            appLibrary.lexicon = SearchLexicon(pairs: pairs)
+        }
         self.fileAccess = fileAccess ?? FileAccessBookmarks()
         self.taskWriter = taskWriter
-        self.sourcePreferences = sourcePreferences; self.sourceAccessCheck = sourceAccessCheck; self.eventSourceLoader = eventSourceLoader
+        self.sourcePreferences = sourcePreferences; self.sourceAccessCheck = sourceAccessCheck; self.sourceAuthorizer = sourceAuthorizer; self.eventSourceLoader = eventSourceLoader
         self.autoRefreshEnabled = sourcePreferences.object(forKey: "autoRefreshSources.v1") as? Bool ?? true
         self.taskPreferences = taskPreferences; self.eventCalendarLoader = eventCalendarLoader
         self.ocrEnabled = taskPreferences.object(forKey: "documentOCR.v1") as? Bool ?? true
@@ -292,16 +377,18 @@ final class SearchStore: ObservableObject {
         appLibrary.customAliases = { [weak self] app in self?.aliases.aliases(for: "app:" + app.preferenceID) ?? [] }
         appLibrary.rankSearch = { [weak self] apps, query in
             guard let self else { return apps }
-            let candidates = apps.map { HabitCandidate(id: $0.id, identity: "app:" + $0.preferenceID, title: $0.name, kind: .app, aliases: $0.aliases + self.aliases.aliases(for: "app:" + $0.preferenceID)) }
+            let candidates = apps.map { HabitCandidate(id: $0.id, identity: "app:" + $0.preferenceID, title: $0.name, kind: .app, aliases: $0.aliases + self.aliases.aliases(for: "app:" + $0.preferenceID), foldedTitle: $0.searchItem.catalogName) }
             let order = self.habits.ordered(candidates, query: query)
             let byID = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             return order.compactMap { byID[$0] }
         }
         habitsObservation = habits.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.objectWillChange.send() }
+            self?.cachedResults = nil
+            DispatchQueue.main.async { self?.cachedResults = nil; self?.objectWillChange.send() }
         }
         aliasesObservation = aliases.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.objectWillChange.send(); self?.appLibrary.objectWillChange.send() }
+            self?.cachedResults = nil
+            DispatchQueue.main.async { self?.cachedResults = nil; self?.appLibrary.invalidateMatches(); self?.objectWillChange.send(); self?.appLibrary.objectWillChange.send() }
         }
         let restoredDocuments = self.fileAccess.restoreIndexRoots(taskPreferences.stringArray(forKey: "documentIndexRoots.v1") ?? [])
         documentRoots = restoredDocuments.available; unavailableDocumentRoots = restoredDocuments.unavailable
@@ -339,43 +426,51 @@ final class SearchStore: ObservableObject {
             if renamed != saved { sourcePreferences.set(renamed, forKey: "enabledSources.v1") }
         }
         let allowed = self.fileAccess.urls
-        if let saved = UserDefaults.standard.stringArray(forKey: "indexRootPaths.v2") {
+        if let saved = taskPreferences.stringArray(forKey: "indexRootPaths.v2") {
             let restored = self.fileAccess.restoreIndexRoots(saved)
             catalogRoots = restored.available; unavailableCatalogRoots = restored.unavailable
         } else { catalogRoots = allowed }
         saveCatalogRoots()
-        clipboard.changed = { [weak self] value in
-            guard let self else { return }
-            self.clips.removeAll { $0 == value }
-            self.clips.insert(value, at: 0)
-            self.clips = Array(self.clips.prefix(50))
-            if self.mode == .clipboard { self.refreshSearchResults() }
-        }
+        clipboard.changed = { [weak self] value in self?.rememberClipboardText(value) }
+        Task { restoreConnectedSources() }
         Task {
             await loadPersistentDocumentIndex()
             await loadCatalog()
-            let enabled = Set(sourcePreferences.stringArray(forKey: "enabledSources.v1") ?? [])
-            for source: SearchMode in [.contacts, .calendar, .reminders, .shortcuts, .notes, .mail, .alarms] {
-                if enabled.contains(source.rawValue) { enqueueSource(source, allowPrompt: false) }
-            }
         }
-        Task.detached(priority: .utility) { _ = SearchService.searchApplications(query: "HanSearch") }
+        appLibrary.onReload = { [weak self] in self?.refreshSearchResults() }
+        appLibrary.monitorInstallations()
     }
-    var hasBody: Bool { composerMode != nil || !query.isEmpty || mode != .all || details != nil || !hotkeyError.isEmpty }
+    var hasBody: Bool { diagnosticURL != nil || composerMode != nil || !query.isEmpty || mode != .all || details != nil || !hotkeyError.isEmpty }
+    static let appGridDefaultHeight: CGFloat = 520
+    @Published var appGridHeight = SearchStore.appGridDefaultHeight
     var isAppBrowser: Bool { mode == .apps && composerMode == nil && details == nil }
     var appSettingsResults: [QuickResult] {
         let term = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         return completedMode == .apps && completedQuery == term ? quickResults : []
     }
-    var allIDs: [String] { orderedSearchIDs }
-    var primaryResultIDs: [String] { allIDs.filter { $0 != translationResult?.id } }
+    private var cachedResults: ResultSnapshot?
+    var snapshot: ResultSnapshot {
+        if let cachedResults { return cachedResults }
+        let result = ResultSnapshot(ids: orderedSearchIDs, files: results, quick: allQuickResults, translation: translationResult?.id)
+        cachedResults = result
+        return result
+    }
+    var allIDs: [String] { snapshot.ids }
+    var primaryResultIDs: [String] { snapshot.visible }
+    var translationHeight: CGFloat = 48 { didSet { if translationExpanded && oldValue != translationHeight { onLayoutChanged?() } } }
+    @Published var splitPreview = false {
+        didSet { taskPreferences.set(splitPreview, forKey: "splitPreview.v1"); onLayoutChanged?() }
+    }
+    @Published var favorites: Set<String> = [] {
+        didSet { cachedResults = nil; taskPreferences.set(favorites.sorted(), forKey: "favoriteFiles.v1") }
+    }
     var showsSearchProgress: Bool { showSearchActivity || verifyingDocumentContents }
     var activityDescription: String? {
         if showSearchActivity { return searchPhase.isEmpty ? "正在搜尋…" : searchPhase }
         if verifyingDocumentContents { return "正在核對文件內文，已確認的結果會先顯示…" }
         if indexing { return indexNotice.isEmpty ? "正在讀取文件內容…" : indexNotice }
         if catalogRefreshing { return catalogStatus }
-        if currencyResults.first?.id == "currency:loading" { return "正在取得每日參考匯率…" }
+        if currencyResults.first?.id == "quick:currency:loading" { return "正在取得每日參考匯率…" }
         return nil
     }
 
@@ -394,14 +489,113 @@ final class SearchStore: ObservableObject {
             self.search(silent: true)
         }
     }
+    @Published var rankingUndo: String?
+    @Published var diagnosticURL: URL?
+    var showFileActions: (() -> Void)?
+    private(set) var parsedFileQuery = FileQueryFilter("")
+    var matchText: String { parsedFileQuery.active ? parsedFileQuery.text : query }
+    private(set) var inputRevision: UInt = 0
+    // AppKit has the text before SwiftUI renders the next frame. Launch the
+    // cancellable search now, then skip the matching onChange notification.
+    private var editorRevision: UInt?
+    private(set) var lastEditorEdit: ContinuousClock.Instant?
+    // Preserve the toolbar layout between rapid file searches. Never keep a
+    // prior result, URL or selection for this. Stop when progress is shown.
+    private var hadFileControls = false
+    var keepsFileControls: Bool {
+        hadFileControls && lastEditorEdit != nil && !showSearchActivity && awaitingFirstBatch
+    }
+    func editQuery(_ text: String) {
+        guard query != text else { return }
+        let keep = !text.isEmpty && !query.isEmpty && [.all, .names, .videos, .contents].contains(mode)
+            && (keepsFileControls || selectedPreviewItem != nil)
+        query = text
+        guard composerMode == nil, mode != .clipboard else { return }
+        hadFileControls = keep
+        lastEditorEdit = .now
+        editorRevision = inputRevision
+        search()
+    }
+    func searchIfNeeded() {
+        if editorRevision != inputRevision { search() }
+    }
+    private(set) var inputPending = false
+    var awaitingFirstBatch: Bool { (inputPending || searching) && primaryResultIDs.isEmpty }
+
+    /// Input changes arrive before SwiftUI starts the next debounced search.
+    /// Drop actions for the previous input immediately, including pending replies.
+    private func invalidateInputResults() {
+        cachedResults = nil
+        lastEditorEdit = nil
+        hadFileControls = false
+        if diagnosticURL != nil { diagnosticURL = nil }
+        if rankingUndo != nil { rankingUndo = nil }
+        parsedFileQuery = [.all, .names, .contents, .videos].contains(mode) && composerMode == nil ? FileQueryFilter(String(query.prefix(200))) : FileQueryFilter("")
+        appendedResults.removeAll()
+        inputPending = !query.isEmpty
+        inputRevision &+= 1
+        searchTask?.cancel()
+        generation = UUID()
+        completedQuery = nil
+        completedMode = nil
+        previewSelectionArmed = false
+        dismissFilePreview?()
+        selection = nil
+        if details != nil { details = nil }
+        if documentVerificationTask != nil { resetDocumentVerification() }
+        if !quickResults.isEmpty { quickResults = [] }
+        if !results.isEmpty { results = [] }
+        if translationResult != nil { translationResult = nil }
+        if translationExpanded { translationExpanded = false }
+        currencyTask?.cancel()
+        currencyQuery = ""
+        if !currencyResults.isEmpty { currencyResults = [] }
+    }
+
+    func escapeLauncherLayer() {
+        if diagnosticURL != nil { diagnosticURL = nil; focusToken = UUID(); onLayoutChanged?() }
+        else if appLibrary.isEditingCategory { appLibrary.isEditingCategory = false }
+        else if appLibrary.isPreviewingSuggestions { appLibrary.isPreviewingSuggestions = false }
+        else if composerMode != nil { cancelComposer() }
+        else if details != nil { details = nil; focusToken = UUID(); onLayoutChanged?() }
+        else { dismissLauncher?() }
+    }
+
+    private(set) var appendedResults = Set<String>()
+    private var appendedAt = ContinuousClock.now
+    func fadesIn(_ id: String) -> Bool {
+        motionEnabled && appendedResults.contains(id) && appendedAt.duration(to: .now) < .milliseconds(120)
+    }
+    private func publish(_ batch: SearchCoordinator.Batch, token: UUID, fallback: QuickResult? = nil) {
+        guard !Task.isCancelled, generation == token else { return }
+        let quick = batch.quick.isEmpty && batch.files.isEmpty ? fallback.map { [$0] } ?? [] : batch.quick
+        let previous = snapshot.ids
+        if quickResults != quick { quickResults = quick }
+        if results != batch.files { results = batch.files }
+        let ids = allIDs
+        if !ids.isEmpty { hadFileControls = false }
+        if !previous.isEmpty && ids.count > previous.count {
+            appendedResults = Set(ids).subtracting(previous)
+            appendedAt = .now
+        } else if previous != ids { appendedResults.removeAll() }
+        if !ids.contains(selection ?? "") { selection = ids.first(where: { $0 != "quick:web" }) ?? ids.first }
+        onLayoutChanged?()
+    }
+
     func search(silent: Bool = false) {
         if silent && searching { pendingResultsRefresh = true; return }
-        let term = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        let filter = parsedFileQuery.active ? parsedFileQuery : nil
+        let cacheKey = query
+        let term = String(matchText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         if silent && (composerMode != nil || completedQuery != term || completedMode != mode) { return }
         if !silent {
+            inputPending = false
             resetDocumentVerificationIfNeeded(query: term)
-            details = nil; notice = ""; resultRefreshTask?.cancel(); resultRefreshTask = nil; pendingResultsRefresh = false
-            searchActivityTask?.cancel(); showSearchActivity = false
+            if details != nil { details = nil }
+            if !notice.isEmpty { notice = "" }
+            resultRefreshTask?.cancel(); resultRefreshTask = nil; pendingResultsRefresh = false
+            searchActivityTask?.cancel()
+            if showSearchActivity { showSearchActivity = false }
         }
         onLayoutChanged?()
         searchTask?.cancel()
@@ -412,115 +606,71 @@ final class SearchStore: ObservableObject {
             updateComposerPreview()
             return
         }
-        if !silent { updateCurrency(query: term) }
+        if !silent { updateCurrency(query: filter == nil ? term : "") }
         if mode == .clipboard {
-            quickResults = clips.enumerated().filter { term.isEmpty || ChineseSearch.matches($0.element, query: term) }.map {
-                QuickResult(id: "clip:\($0.offset)", title: String($0.element.prefix(100)), subtitle: "剪貼板 · 按 Return 複製", symbol: "doc.on.clipboard", action: .copy($0.element))
+            quickResults = clips.filter { term.isEmpty || ChineseSearch.matches($0.text, query: term) }.map {
+                QuickResult(id: "clip:\($0.id)", title: String($0.text.prefix(100)), subtitle: "剪貼板 · 按 Return 複製", symbol: "doc.on.clipboard", action: .copy($0.text))
             }
             results = []; if !silent || !allIDs.contains(selection ?? "") { selection = quickResults.first?.id }
             completedQuery = term; completedMode = mode; searching = false; onLayoutChanged?(); return
         }
-        guard !term.isEmpty else {
-            results = []; quickResults = []; selection = nil; searching = false; notice = ""; onLayoutChanged?(); return
+        guard !term.isEmpty || filter != nil else {
+            // A category click already invalidated the old results. Avoid a
+            // second full view update while the new surface is appearing.
+            if !results.isEmpty { results = [] }
+            if !quickResults.isEmpty { quickResults = [] }
+            if selection != nil { selection = nil }
+            if searching { searching = false }
+            if !notice.isEmpty { notice = "" }
+            return
         }
         if !silent {
-            searching = true; searchPhase = "正在比對\(mode == .all ? "App、檔名與已連接資料" : mode.rawValue)…"
+            if !searching { searching = true }
+            let phase = "正在比對\(mode == .all ? "App、檔名與已連接資料" : mode.rawValue)…"
+            if searchPhase != phase { searchPhase = phase }
             searchActivityTask = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
                 guard let self, self.generation == token, self.searching else { return }
                 self.showSearchActivity = true
             }
         }
-        let mode = mode, folder = folder, localIndex = documentIndex, localRoots = documentIndexRoots, entries = entries, personal = personal, calendarSort = calendarSort
-        let spotlightSupplement = spotlightSupplement
-        let cachedContents = cachedGlobalQuery == term ? cachedGlobalContents : []
-        let fullTextInAll = fullTextInAll, contentSearcher = contentSearcher
-        let temperatureScale = temperaturePreference.resolved()
-        let aliasTargets = aliases.matchingTargets(term)
-        let aliasPaths = Set(aliasTargets.filter { $0.hasPrefix("file:") }.map { String($0.dropFirst(5)) })
+        let mode = mode, contentSearcher = contentSearcher
+        let cachedContents = cachedGlobalQuery == cacheKey ? cachedGlobalContents : []
         let processCancellation = ProcessCancellation()
-        searchTask = Task {
-            if !silent { do { try await Task.sleep(for: .milliseconds(60)) } catch { return } }
-            guard !Task.isCancelled else { return }
-            let task = Task.detached(priority: silent ? .utility : .userInitiated) {
-                let start = Date()
-                var files: [SearchItem] = [], quick: [QuickResult] = []
-                var localWarning: String?
-                let utilities = mode == .apps ? SystemSettingsCatalog.results(query: term) : ([SearchMode.all, .calendar, .reminders, .alarms].contains(mode) ? QuickProvider.results(query: term, defaultTemperatureScale: temperatureScale).filter { mode == .all || (!$0.id.hasPrefix("quick:system-settings:") && $0.id != "quick:settings") } : [])
-                let utilityOnly = utilities.contains { $0.id == "quick:calculator" || $0.id == "quick:conversion" || $0.id == "quick:task-command" }
-                if !utilityOnly && (mode == .all || mode == .names || mode == .videos) {
-                    files += FileCatalog.search(entries, query: term, mode: mode, aliasPaths: aliasPaths)
+        let lexicon = appLibrary.lexicon
+        let coordinator = SearchCoordinator(term: term, mode: mode, filter: filter, applications: appLibrary.applications,
+            entries: entries, personal: personal, calendarSort: calendarSort, temperature: temperaturePreference.resolved(),
+            aliasTargets: aliases.matchingTargets(term), index: documentIndex, roots: clearingIndex ? [] : documentIndexRoots, fullTextInAll: fullTextInAll,
+            useSpotlight: spotlightSupplement && (mode == .all && fullTextInAll || mode == .contents && folder == nil),
+            cached: cachedContents, cancellation: processCancellation)
+        searchTask = coordinator.start(silent: silent, lexicon: lexicon, contentSearcher: contentSearcher) { [weak self] update in
+            guard let self, !Task.isCancelled, generation == token else { return }
+            switch update {
+            case .matches(let batch):
+                publish(batch, token: token)
+            case .searchingContents(let local):
+                publish(local.batch, token: token, fallback: local.web)
+                searchPhase = "正在搜尋整台 Mac 的文件內文…"
+            case .finished(let result, let response):
+                if let response, response.warning == nil {
+                    cachedGlobalQuery = cacheKey
+                    cachedGlobalContents = response.items
                 }
-                if !utilityOnly && (mode == .all || mode == .apps) {
-                    files += SearchService.searchApplications(query: term, aliasTargets: aliasTargets)
+                publish(result.batch, token: token, fallback: result.web)
+                if response != nil { verifyDocumentContents(query: term) }
+                if !silent {
+                    milliseconds = result.elapsed
+                    searching = false
+                    searchActivityTask?.cancel()
+                    if showSearchActivity { showSearchActivity = false }
+                    let message = result.warning ?? (result.batch.files.count >= 200 ? "顯示前 200 筆，請增加關鍵字" : "")
+                    if notice != message { notice = message }
+                    completedQuery = term
+                    completedMode = mode
                 }
-                if !utilityOnly && (mode == .contents || mode == .all || mode == .names) {
-                    let documentMode: SearchMode = mode == .contents ? .contents : mode == .names ? .names : fullTextInAll ? .all : .names
-                    do {
-                        let response = try localIndex.search(query: term, roots: localRoots, mode: documentMode, cancellation: processCancellation)
-                        files += response.items
-                        if response.truncated { localWarning = "Han 內文符合超過 200 筆，請增加關鍵字" }
-                    } catch is CancellationError {}
-                    catch { localWarning = error.localizedDescription }
-                }
-                let lookup = spotlightSupplement && !utilityOnly && (mode == .all && fullTextInAll || mode == .contents && folder == nil)
-                let base = files
-                if lookup { files += cachedContents }
-                quick += utilities
-                if !utilityOnly {
-                    let matches = calendarSort.sorted(personal).compactMap { $0.result(query: term, mode: mode, aliasMatch: aliasTargets.contains("quick:" + $0.id)) }
-                    quick += (matches.filter { $0.supplement == nil } + matches.filter { $0.supplement != nil }).prefix(50)
-                }
-                if mode == .all && (term.hasPrefix("define ") || term.hasPrefix("查 ")) {
-                    let word = term.split(separator: " ", maxSplits: 1).last.map(String.init) ?? ""
-                    if let definition = PersonalSources.definition(word) {
-                        quick.append(QuickResult(id: "dictionary", title: word, subtitle: String(definition.prefix(140)), symbol: "character.book.closed", action: .details(definition)))
-                    }
-                }
-                let web = mode == .all ? QuickProvider.webSearch(query: term) : nil
-                return (SearchService.merge(files, query: term), quick, web, lookup && !silent, base, Date().timeIntervalSince(start) * 1000, localWarning)
+                onLayoutChanged?()
+                if pendingResultsRefresh { refreshSearchResults() }
             }
-            let (files, quick, web, lookup, base, elapsed, localWarning) = await withTaskCancellationHandler {
-                await task.value
-            } onCancel: { processCancellation.cancel(); task.cancel() }
-            guard !Task.isCancelled, self.generation == token else { return }
-            self.quickResults = quick; self.results = files
-            if files.isEmpty, quick.isEmpty, let web { self.quickResults = [web] }
-            if !silent || !self.allIDs.contains(self.selection ?? "") {
-                self.selection = self.allIDs.first(where: { $0 != "quick:web" }) ?? self.allIDs.first
-            }
-            self.onLayoutChanged?()
-            var finalFiles = files, warning = localWarning, totalElapsed = elapsed
-            if lookup {
-                let contentStarted = Date()
-                self.searchPhase = "正在搜尋整台 Mac 的文件內文…"
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-                guard !Task.isCancelled, self.generation == token else { return }
-                let contentTask = Task.detached(priority: .userInitiated) { contentSearcher(term, processCancellation) }
-                let response = await withTaskCancellationHandler { await contentTask.value } onCancel: { processCancellation.cancel(); contentTask.cancel() }
-                guard !Task.isCancelled, self.generation == token else { return }
-                totalElapsed += Date().timeIntervalSince(contentStarted) * 1000
-                warning = [localWarning, response.warning].compactMap { $0 }.joined(separator: " · ")
-                if warning?.isEmpty == true { warning = nil }
-                if response.warning == nil {
-                    self.cachedGlobalQuery = term; self.cachedGlobalContents = response.items
-                }
-                // Keep already-visible local matches when the system index fails.
-                finalFiles = SearchService.merge(base + (response.warning == nil ? response.items : cachedContents), query: term)
-                self.results = finalFiles; self.quickResults = quick
-                if finalFiles.isEmpty, quick.isEmpty, let web { self.quickResults = [web] }
-                if !self.allIDs.contains(self.selection ?? "") { self.selection = self.allIDs.first(where: { $0 != "quick:web" }) ?? self.allIDs.first }
-                if response.truncated && warning == nil { warning = "文件內文符合超過 2,000 筆，請增加關鍵字。" }
-                self.verifyDocumentContents(query: term)
-            }
-            if !silent {
-                self.milliseconds = totalElapsed; self.searching = false
-                self.searchActivityTask?.cancel(); self.showSearchActivity = false
-                self.notice = warning ?? (finalFiles.count >= 200 ? "顯示前 200 筆，請增加關鍵字" : "")
-                self.completedQuery = term; self.completedMode = mode
-            }
-            self.onLayoutChanged?()
-            if self.pendingResultsRefresh { self.refreshSearchResults() }
         }
     }
     func pauseSearchForComposer() {
@@ -533,7 +683,8 @@ final class SearchStore: ObservableObject {
     private func updateCurrency(query: String) {
         let term = mode == .all ? query : ""
         guard term != currencyQuery else { return }
-        currencyQuery = term; currencyTask?.cancel(); currencyResults = []
+        currencyQuery = term; currencyTask?.cancel()
+        if !currencyResults.isEmpty { currencyResults = [] }
         let requests = CurrencyQuery.requests(term, defaultTargets: currencyTargets)
         guard !requests.isEmpty else { return }
         currencyResults = [QuickResult(id: "currency:loading", title: "正在取得匯率…", subtitle: "Rates by ExchangeRate-API · 每日更新", symbol: "dollarsign.circle", action: .details("正在取得公開匯率。"))]
@@ -557,415 +708,30 @@ final class SearchStore: ObservableObject {
         currencyQuery = ""; search()
     }
     func setTranslation(_ result: QuickResult?) {
+        // The input change already cleared the previous translation. The bridge
+        // also resets on mode changes, including when translation is disabled.
+        guard result != nil || translationResult != nil || translationExpanded else { return }
         translationResult = result
+        if result == nil, translationExpanded { translationExpanded = false }
         if let selection, !allIDs.contains(selection) { self.selection = allIDs.first }
         onLayoutChanged?()
     }
-    private func loadCatalog() async {
-        guard !catalogRoots.isEmpty else { catalogStatus = "首次請在設定選擇搜尋資料夾"; return }
-        if let cached = await Task.detached(priority: .utility, operation: { FileCatalog.load() }).value {
-            entries = cached.entries.filter { entry in catalogRoots.contains { entry.path.hasPrefix($0.path + "/") } }; catalogCount = entries.count
-            sourceHealth[.names] = SourceHealth(phase: .ready, lastSuccess: cached.updated, invalidated: cached.unreadable > 0 || cached.capped)
-            catalogStatus = "已載入 \(entries.count) 筆檔名，正在更新"; refreshSearchResults()
-        }
-        refreshCatalog()
+    func rememberClipboardText(_ value: String) {
+        guard ClipboardHistory.permits(value) else { return }
+        let existing = clips.firstIndex { $0.text == value }
+        let clip = existing.map { clips.remove(at: $0) } ?? Clip(text: value)
+        clips.insert(clip, at: 0)
+        if clips.count > 50 { clips.removeLast() }
+        if mode == .clipboard { refreshSearchResults() }
     }
-    func refreshIfNeeded() {
-        if Date().timeIntervalSince(lastRefresh) > 30 { refreshCatalog() }
-        refreshAuthorizedSources()
+    private func updateClipboard() { if clipboardEnabled { clipboard.start() } else { clipboard.stop(); clearClipboard(); return }; search() }
+    func clearClipboard() {
+        clips = []
+        if mode == .clipboard { quickResults = []; details = nil; selection = nil }
+        search()
     }
-    func refreshCatalog() {
-        guard !catalogRefreshing else { return }
-        guard !catalogRoots.isEmpty else { catalogStatus = "首次請在設定選擇搜尋資料夾"; return }
-        catalogRefreshing = true
-        sourceHealth[.names, default: SourceHealth()].phase = .loading
-        sourceHealth[.names, default: SourceHealth()].lastAttempt = Date()
-        let roots = catalogRoots
-        catalogStatus = "正在掃描檔名（不讀取影片內容）…"
-        Task {
-            let snapshot = await Task.detached(priority: .utility) {
-                FileCatalog.scan(roots: roots) { count in
-                    Task { @MainActor in self.catalogStatus = "已掃描 \(count) 筆檔名…" }
-                }
-            }.value
-            entries = snapshot.entries; catalogCount = entries.count; lastRefresh = Date(); catalogRefreshing = false
-            catalogStatus = "\(entries.count.formatted()) 筆檔名 · " + lastRefresh.formatted(date: .omitted, time: .shortened)
-                + (snapshot.unreadable > 0 ? " · \(snapshot.unreadable) 個位置無法讀取" : "")
-                + (snapshot.capped ? " · 已達 500,000 筆上限" : "")
-            let saveError = await Task.detached(priority: .utility) { () -> Bool in
-                do { try FileCatalog.save(snapshot); return false } catch { return true }
-            }.value
-            if snapshot.unreadable > 0 || snapshot.capped || saveError {
-                sourceHealth[.names, default: SourceHealth()].phase = .incomplete
-                sourceHealth[.names, default: SourceHealth()].partialUpdate = snapshot.updated
-                sourceHealth[.names, default: SourceHealth()].lastAttempt = Date()
-            } else { sourceHealth[.names, default: SourceHealth()].succeeded(at: snapshot.updated) }
-            if saveError { catalogStatus += " · 無法儲存快取" }; refreshSearchResults()
-        }
-    }
-    func chooseCatalogFolder() {
-        guard !catalogRefreshing else { return }
-        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        panel.prompt = L.text("允許搜尋"); panel.message = L.text("可按住 ⌘ 一次選擇多個資料夾；選擇使用者資料夾會涵蓋下載、桌面、影片、音樂、圖片、文件六處，不掃描 Library。App 會記住選擇。")
-        guard panel.runModal() == .OK else { return }
-        do {
-            try fileAccess.add(panel.urls)
-            let recovered = fileAccess.restoreIndexRoots(unavailableCatalogRoots.map(\.path))
-            unavailableCatalogRoots = recovered.unavailable
-            for root in recovered.available where !catalogRoots.contains(where: { $0.path == root.path }) { catalogRoots.append(root) }
-            for url in panel.urls {
-                let roots = url.standardizedFileURL == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL ? FileCatalog.defaultRoots : [url]
-                for root in roots where FileManager.default.fileExists(atPath: root.path) && !catalogRoots.contains(where: { $0.path == root.path }) { catalogRoots.append(root) }
-            }
-            saveCatalogRoots(); refreshCatalog()
-        } catch { catalogStatus = "無法記住資料夾授權：" + error.localizedDescription }
-    }
-    func addAuthorizedCatalogRoots(_ roots: [URL]) {
-        for root in roots {
-            let root = root.standardizedFileURL.resolvingSymlinksInPath()
-            if !catalogRoots.contains(where: { root.path == $0.path || root.path.hasPrefix($0.path + "/") }) {
-                catalogRoots.removeAll { $0.path.hasPrefix(root.path + "/") }; catalogRoots.append(root)
-            }
-        }
-        saveCatalogRoots(); refreshCatalog()
-    }
-    private func saveCatalogRoots() { UserDefaults.standard.set(Array(Set((catalogRoots + unavailableCatalogRoots).map(\.path))).sorted(), forKey: "indexRootPaths.v2") }
-    func removeRoot(_ url: URL) {
-        guard !catalogRefreshing else { return }
-        catalogRoots.removeAll { $0.path == url.path }; saveCatalogRoots()
-        entries.removeAll { entry in !catalogRoots.contains { entry.path.hasPrefix($0.path + "/") } }
-        if catalogRoots.isEmpty { sourceHealth[.names] = nil }
-        catalogCount = entries.count; search(); refreshCatalog()
-    }
-    func forgetFolders() {
-        guard !catalogRefreshing, !indexing else { return }
-        clearDocumentScopes()
-        fileAccess.clear(); catalogRoots = []; unavailableCatalogRoots = []; entries = []; documentIssues = []; documentIndexCapped = false; folder = nil; catalogCount = 0
-        sourceHealth[.names] = nil; sourceHealth[.contents] = nil
-        saveCatalogRoots(); try? FileManager.default.removeItem(at: FileCatalog.cacheURL)
-        catalogStatus = "已忘記資料夾；可重新選擇搜尋範圍"; search()
-    }
-    func openSourcePrivacy(_ source: SearchMode) {
-        let anchor: String
-        switch source {
-        case .calendar: anchor = "Privacy_Calendars"
-        case .reminders: anchor = "Privacy_Reminders"
-        case .contacts: anchor = "Privacy_Contacts"
-        case .notes, .mail: anchor = "Privacy_Automation"
-        default: anchor = ""
-        }
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + anchor) else { return }
-        NSWorkspace.shared.open(url)
-    }
-    func shouldOfferSourcePrivacy(_ source: SearchMode) -> Bool {
-        guard sourceHealth[source]?.phase == .needsPermission, !sourceAccessCheck(source) else { return false }
-        let current = PersonalSources.permissionFailure(source)
-        return SourceHealth(phase: .needsPermission, permissionStatus: current.status).offersPrivacySettings
-    }
-    func reconcileSourcePermissions() {
-        guard !authorizationInFlight, !actionInFlight else { return }
-        for source in [SearchMode.contacts, .calendar, .reminders, .notes, .mail] where sourceHealth[source]?.phase == .needsPermission && !connecting.contains(source) {
-            if sourceAccessCheck(source) { enqueueSource(source, allowPrompt: false) }
-            else { sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status }
-        }
-    }
-    func refreshSource(_ source: SearchMode) {
-        if source == .names { refreshCatalog() }
-        else if source == .contents { rebuildIndex() }
-        else { connect(source) }
-    }
-    func connect(_ source: SearchMode) {
-        guard eventWorkers[source] == nil else { return }
-        enqueueSource(source, allowPrompt: true)
-    }
-    func beginClockSetup() {
-        clockSetupPending = true
-        hideLauncher?()
-        SystemClockService.install()
-    }
-    func checkClockSetupOnReturn() {
-        guard clockSetupPending, !connecting.contains(.alarms) else { return }
-        Task {
-            if (try? await Task.detached { try SystemClockService.isConnected() }.value) == true {
-                connect(.alarms)
-            }
-        }
-    }
-    func setupAllSources() {
-        guard !setupRunning, connecting.isEmpty, !authorizationInFlight, !actionInFlight else { return }
-        setupRunning = true
-        batchSources = [.contacts, .calendar, .reminders, .shortcuts, .notes, .mail, .alarms]
-        // Request the short native permissions before potentially slow Notes/Mail indexing.
-        for source in batchSources {
-            enqueueSource(source, allowPrompt: true)
-        }
-        finishSetupIfIdle()
-    }
-    var refreshableSources: [SearchMode] {
-        let enabled = Set(sourcePreferences.stringArray(forKey: "enabledSources.v1") ?? [])
-        return [.contacts, .calendar, .reminders, .shortcuts, .notes, .mail, .alarms].filter {
-            enabled.contains($0.rawValue) || sourceHealth[$0] != nil
-        }
-    }
-    func refreshAllConnectedSources() {
-        guard !setupRunning, connecting.isEmpty, !authorizationInFlight, !actionInFlight else { return }
-        batchSources = refreshableSources
-        guard !batchSources.isEmpty else { return }
-        setupRunning = true
-        // A manual bulk refresh ignores age/backoff, but never opens a consent dialog.
-        for source in batchSources { enqueueSource(source, allowPrompt: false) }
-        finishSetupIfIdle()
-    }
-    func refreshAuthorizedSources(changedOnly: Bool = false) {
-        guard autoRefreshEnabled, !authorizationInFlight, !actionInFlight, NSApp?.modalWindow == nil else { return }
-        let now = Date(), enabled = Set(sourcePreferences.stringArray(forKey: "enabledSources.v1") ?? [])
-        for source: SearchMode in [.calendar, .reminders, .contacts, .shortcuts, .notes, .mail, .alarms] {
-            guard enabled.contains(source.rawValue), !connecting.contains(source), let health = sourceHealth[source] else { continue }
-            let isEventSource = source == .calendar || source == .reminders
-            if setupRunning && !isEventSource { continue }
-            if changedOnly && (source != .calendar && source != .reminders || !health.invalidated) { continue }
-            let interval: TimeInterval = source == .calendar || source == .reminders ? 300 : 900
-            guard health.shouldRefresh(at: now, interval: interval, force: health.invalidated) else { continue }
-            guard sourceAccessCheck(source) else {
-                sourceHealth[source]?.phase = .needsPermission
-                sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status
-                personalStatus[source] = "需要重新授權；背景更新已暫停，請主動按連接。"
-                continue
-            }
-            if isEventSource { startEventRefresh(source) }
-            else { enqueueSource(source, allowPrompt: false) }
-        }
-        if !changedOnly && !setupRunning {
-            if !catalogRoots.isEmpty, sourceHealth[.names]?.shouldRefresh(at: now, interval: 900) == true { refreshCatalog() }
-            if !documentIndexRoots.isEmpty, !indexPaused, sourceHealth[.contents]?.shouldRefresh(at: now, interval: 900) == true { rebuildIndex() }
-        }
-    }
-    func eventSourcesDidChange() {
-        for source: SearchMode in [.calendar, .reminders] where sourceHealth[source]?.hasSnapshot == true {
-            sourceHealth[source]?.markChanged()
-        }
-        refreshEventCalendars()
-        scheduleEventSourceRefresh()
-    }
-    /// Authorised EventKit refreshes have a separate lane from slow Notes / Mail
-    /// scripting. The shared store remains main-actor isolated and never asks consent.
-    private func startEventRefresh(_ source: SearchMode) {
-        guard eventWorkers[source] == nil, !connecting.contains(source), sourceAccessCheck(source) else { return }
-        let token = UUID(), revision = sourceHealth[source]?.changeRevision
-        eventWorkerTokens[source] = token
-        connecting.insert(source)
-        sourceHealth[source, default: SourceHealth()].phase = .loading
-        sourceHealth[source]?.lastAttempt = Date()
-        personalStatus[source] = "正在背景更新\(source.rawValue)…"
-        eventWorkers[source] = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let loaded = try await self.eventSourceLoader(source)
-                try Task.checkCancellation()
-                guard self.eventWorkerTokens[source] == token else { return }
-                self.personal.removeAll { $0.mode == source }; self.personal += loaded.records
-                self.personalStatus[source] = loaded.status
-                self.sourceHealth[source, default: SourceHealth()].completed(at: Date(), complete: loaded.complete, observedRevision: revision)
-            } catch is CancellationError { return }
-            catch {
-                guard self.eventWorkerTokens[source] == token else { return }
-                self.sourceHealth[source, default: SourceHealth()].recordFailure(error, at: Date())
-                self.personalStatus[source] = error is SourceAccessFailure ? error.localizedDescription : "連接失敗：" + error.localizedDescription
-            }
-            guard self.eventWorkerTokens[source] == token else { return }
-            self.eventWorkers[source] = nil; self.eventWorkerTokens[source] = nil; self.connecting.remove(source)
-            self.refreshSearchResults(); self.finishSetupIfIdle(); self.scheduleEventSourceRefresh()
-        }
-    }
-    private func scheduleEventSourceRefresh() {
-        guard eventRefreshTask == nil, autoRefreshEnabled else { return }
-        eventRefreshTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard let self else { return }
-            self.eventRefreshTask = nil
-            self.refreshAuthorizedSources(changedOnly: true)
-            // Permission dialogs / task writes may temporarily prevent a refresh. Keep
-            // the dirty request until it can be queued instead of losing the notification.
-            if [.calendar, .reminders].contains(where: { self.sourceHealth[$0]?.phase == .ready && self.sourceHealth[$0]?.invalidated == true }) {
-                self.scheduleEventSourceRefresh()
-            }
-        }
-    }
-    private func enqueueSource(_ source: SearchMode, allowPrompt: Bool, priority: Bool = false) {
-        if sourceQueue.enqueue(source, allowPrompt: allowPrompt, priority: priority) {
-            connecting.insert(source)
-            if source == .notes, let scan = notesReadState, scan.hasMore { personalStatus[source] = NotesReader.progressStatus(scan) }
-            else { personalStatus[source] = "等待前一個來源完成…" }
-            sourceHealth[source, default: SourceHealth()].phase = .queued
-            sourceHealth[source, default: SourceHealth()].lastAttempt = Date()
-        }
-        startNextSource()
-    }
-    func startNextSource() {
-        guard !authorizationInFlight, !actionInFlight, sourceTask == nil, let request = sourceQueue.next() else { return }
-        connectionGeneration = UUID()
-        let token = connectionGeneration
-        sourceTask = Task {
-            await loadSource(request.source, allowPrompt: request.allowPrompt, token: token)
-            guard token == connectionGeneration else { return }
-            connecting.remove(request.source); sourceQueue.finish(); sourceTask = nil
-            // Changes received during a Notes slice run in the separate EventKit lane;
-            // the next Notes worker resumes the same scan without asking permission.
-            refreshAuthorizedSources(changedOnly: true)
-            if request.source == .notes, notesReadState?.hasMore == true, sourceHealth[.notes]?.phase == .loading {
-                enqueueSource(.notes, allowPrompt: false, priority: true)
-            }
-            startNextSource(); finishSetupIfIdle()
-        }
-    }
-    private func finishSetupIfIdle() {
-        guard setupRunning, sourceTask == nil, sourceQueue.pending.isEmpty, batchSources.allSatisfy({ !connecting.contains($0) }) else { return }
-        let successful = batchSources.filter { sourceHealth[$0]?.phase == .ready }.count
-        let partial = batchSources.filter { sourceHealth[$0]?.phase == .incomplete }.count
-        let attention = batchSources.count - successful
-        setupStatus = L.format("已完成 %@/%@ 個來源；%@ 個需注意（其中 %@ 個部分讀取），詳見下方狀態。", String(successful), String(batchSources.count), String(attention), String(partial))
-        batchSources = []
-        setupRunning = false
-    }
-    func cancelConnections() {
-        for worker in eventWorkers.values { worker.cancel() }
-        eventWorkers.removeAll(); eventWorkerTokens.removeAll()
-        connectionGeneration = UUID(); sourceTask?.cancel(); sourceTask = nil
-        sourceQueue.cancelAll()
-        sourceReading = false
-        for source in connecting {
-            personalStatus[source] = "已停止連接；已載入的結果仍可搜尋。系統授權視窗若仍開著，請自行處理或關閉。"
-            sourceHealth[source, default: SourceHealth()].phase = .stopped
-            sourceHealth[source, default: SourceHealth()].lastAttempt = Date()
-        }
-        connecting.removeAll(); setupRunning = false; batchSources = []
-        if sourceOwnsAuthorization { authorizationInFlight = false; sourceOwnsAuthorization = false }
-        setupStatus = "已停止，可稍後逐一重新連接。"; search()
-    }
-    private func loadSource(_ source: SearchMode, allowPrompt: Bool, token: UUID) async {
-        personalStatus[source] = "正在檢查授權…"
-        if setupRunning {
-            setupStatus = L.format("正在處理 %@（%@/%@）；可隨時停止", L.text(source.rawValue), String((batchSources.firstIndex(of: source) ?? 0) + 1), String(batchSources.count))
-        }
-        let cancellation = ProcessCancellation()
-        var ownsAuthorization = false
-        defer { if token == connectionGeneration {
-            if ownsAuthorization { authorizationInFlight = false; sourceOwnsAuthorization = false }
-            sourceReading = false
-        } }
-        do {
-            if !sourceAccessCheck(source) {
-                guard allowPrompt else {
-                    personalStatus[source] = PersonalSources.permissionFailure(source).localizedDescription
-                    sourceHealth[source, default: SourceHealth()].phase = .needsPermission
-                    sourceHealth[source]?.permissionStatus = PersonalSources.permissionFailure(source).status; return
-                }
-                sourceHealth[source, default: SourceHealth()].phase = .authorizing
-                ownsAuthorization = true; sourceOwnsAuthorization = true
-                authorizationInFlight = true; prepareSystemAuthorization?()
-                personalStatus[source] = "等待系統授權；請在系統視窗選擇允許或不允許…"
-                await Task.yield()
-                try await PersonalSources.authorize(source)
-            }
-            try Task.checkCancellation()
-            // Once consent is valid, remember the source even if its first data read
-            // fails. Background retry should not require another manual Connect click.
-            var remembered = Set(sourcePreferences.stringArray(forKey: "enabledSources.v1") ?? [])
-            remembered.insert(source.rawValue)
-            sourcePreferences.set(remembered.sorted(), forKey: "enabledSources.v1")
-            sourceReading = true
-            sourceHealth[source, default: SourceHealth()].phase = .loading
-            let observedRevision = sourceHealth[source]?.changeRevision
-            if ownsAuthorization { authorizationInFlight = false; sourceOwnsAuthorization = false; ownsAuthorization = false }
-            personalStatus[source] = "正在讀取\(source.rawValue)…"
-            let loaded: PersonalLoad
-            if source == .alarms {
-                let connected = try await Task.detached { try SystemClockService.isConnected() }.value
-                guard connected else {
-                    guard allowPrompt else { personalStatus[source] = "系統時鐘捷徑尚未連接，請按「檢查連接」。"; sourceHealth[source, default: SourceHealth()].phase = .needsPermission; return }
-                    sourceHealth[source, default: SourceHealth()].phase = .needsPermission
-                    beginClockSetup()
-                    personalStatus[source] = "請在系統視窗按「加入捷徑」，完成後回到 App 會自動檢查；只需一次。"
-                    return
-                }
-                clockSetupPending = false
-                loaded = PersonalLoad(records: [], status: "已連接 Apple 系統時鐘")
-            }
-            else {
-                let notesCheckpoint = notesReadState
-                let worker = Task.detached(priority: .utility) { () async throws -> PersonalLoad in
-                switch source {
-                case .contacts: return try await PersonalSources.contacts()
-                case .calendar: return try await PersonalSources.calendar()
-                case .reminders: return try await PersonalSources.reminders()
-                case .notes: return try PersonalSources.notes(checkpoint: notesCheckpoint, cancellation: cancellation) { [weak self] update in
-                    Task { @MainActor in
-                        guard let self, token == self.connectionGeneration, self.sourceReading, self.sourceQueue.active?.source == .notes else { return }
-                        if !update.records.isEmpty {
-                            self.mergeNotes(update.records, keepExisting: update.notesCheckpoint != nil)
-                            self.sourceHealth[.notes, default: SourceHealth()].partialUpdate = Date()
-                        }
-                        self.notesReadState = update.notesCheckpoint
-                        self.personalStatus[.notes] = update.status; self.refreshSearchResults()
-                    }
-                }
-                case .mail: return try PersonalSources.mail(cancellation: cancellation)
-                case .shortcuts: return try PersonalSources.shortcuts()
-                default: throw ProcessFailure.failed("此來源不支援連接。")
-                }
-                }
-                loaded = try await withTaskCancellationHandler {
-                    try await worker.value
-                } onCancel: { cancellation.cancel(); worker.cancel() }
-            }
-            try Task.checkCancellation()
-            guard token == connectionGeneration else { return }
-            if source == .notes { mergeNotes(loaded.records, keepExisting: loaded.notesCheckpoint != nil) }
-            else { personal.removeAll { $0.mode == source }; personal += loaded.records }
-            personalStatus[source] = loaded.status
-            if source == .notes { notesReadState = loaded.notesCheckpoint }
-            if loaded.notesCheckpoint?.hasMore == true {
-                sourceHealth[source, default: SourceHealth()].phase = .loading
-                if !loaded.records.isEmpty { sourceHealth[source]?.partialUpdate = Date() }
-            } else {
-                sourceHealth[source, default: SourceHealth()].completed(at: Date(), complete: loaded.complete, observedRevision: observedRevision)
-            }
-        } catch is CancellationError { return }
-        catch {
-            guard token == connectionGeneration else { return }
-            // A completed denial can proceed to the next source. An unresolved native
-            // prompt (timeout/error) must stop the queue to avoid stacking dialogs.
-            if ownsAuthorization && !(error is SourceAccessFailure) {
-                for request in sourceQueue.discardPending() {
-                    connecting.remove(request.source)
-                    sourceHealth[request.source, default: SourceHealth()].phase = .stopped
-                    personalStatus[request.source] = "已暫停排隊，請先處理前一個來源的授權，再重新連接。"
-                }
-                setupRunning = false
-                setupStatus = "授權未完成，已停止後續連接，避免繼續疊加系統提示。"
-            }
-            sourceHealth[source, default: SourceHealth()].recordFailure(error, at: Date())
-            personalStatus[source] = error is SourceAccessFailure ? error.localizedDescription : "連接失敗：" + error.localizedDescription
-        }
-        if token == connectionGeneration { refreshSearchResults() }
-    }
-
-    private func mergeNotes(_ records: [PersonalRecord], keepExisting: Bool) {
-        let replaced = Set(records.map(\.id))
-        personal.removeAll { $0.mode == .notes && (!keepExisting || replaced.contains($0.id)) }
-        personal += records
-    }
-
-    func disconnect(_ source: SearchMode) {
-        if source == .notes { notesReadState = nil }
-        personal.removeAll { $0.mode == source }; personalStatus[source] = nil; sourceHealth[source] = nil
-        let remembered = (sourcePreferences.stringArray(forKey: "enabledSources.v1") ?? []).filter { $0 != source.rawValue }
-        sourcePreferences.set(remembered, forKey: "enabledSources.v1"); search()
-    }
-    private func updateClipboard() { if clipboardEnabled { clipboard.start() } else { clipboard.stop(); clips = [] }; search() }
-    func clearClipboard() { clips = []; search() }
     func openSelection() {
+        guard diagnosticURL == nil else { return }
         if composerMode != nil { reviewComposer(); return }
         if let quick = allQuickResults.first(where: { $0.id == selection }) {
             let chosenQuery = query, candidate = habitCandidate(quick)
@@ -996,7 +762,7 @@ final class SearchStore: ObservableObject {
                     } catch {
                         notice = error.localizedDescription
                         if plan.kind == .alarm, query == originalQuery {
-                            quickResults = [QuickResult(id: "check-clock", title: "請先核對系統時鐘", subtitle: error.localizedDescription, symbol: "alarm", action: .open(URL(fileURLWithPath: "/System/Applications/Clock.app")))]
+                            quickResults = [QuickResult(id: "check-clock", title: "請先核對系統時鐘", subtitle: error.localizedDescription, symbol: "alarm", action: .open(URL(fileURLWithPath: "/System/Applications/Clock.app")), sourceApp: .clock)]
                             results = []; selection = quickResults.first?.id; onLayoutChanged?()
                         }
                     }
@@ -1032,10 +798,18 @@ final class SearchStore: ObservableObject {
         guard let item = results.first(where: { $0.id == selection }) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
-    func moveSelection(_ offset: Int) {
+    var repeatingSelection: Bool { cursor.isRepeating }
+    private func select(_ value: String?, repeating: Bool) {
+        if cursor.isRepeating != repeating { cursor.isRepeating = repeating }
+        guard cursor.id != value else { return }
+        cursor.id = value
+        previewSelectionChanged?()
+    }
+    func moveSelection(_ offset: Int, isRepeat: Bool? = nil) {
+        let repeating = isRepeat ?? NSApp?.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false
         let ids = allIDs; guard !ids.isEmpty else { return }
         let position = ids.firstIndex(of: selection ?? "") ?? 0
-        selection = ids[min(max(position + offset, 0), ids.count - 1)]
+        select(ids[min(max(position + offset, 0), ids.count - 1)], repeating: repeating)
         previewSelectionArmed = selectedPreviewItem != nil
     }
 }

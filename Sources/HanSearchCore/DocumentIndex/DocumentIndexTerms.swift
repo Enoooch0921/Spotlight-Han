@@ -28,7 +28,15 @@ enum DocumentIndexTerms {
         grams(folded(name + "\n" + body), widths: 1...3, cancellation: cancellation).sorted().joined(separator: " ")
     }
     static func expression(_ query: String) -> String? {
-        let terms = ChineseSearch.terms(folded(query))
+        // Keep v2 contentless FTS tokens byte-compatible for deletion on upgrade.
+        // At a letter/number boundary even old files may have Unicode separators.
+        // Require consecutive runs as candidates, then verify the full identifier.
+        let model = ModelSearch.Query(query)
+        let normalized = folded(query)
+        let separated = model.isIdentifier ? normalized.replacingOccurrences(
+            of: #"(?<=[a-z])[ _.‐‑–-]*(?=[0-9])|(?<=[0-9])[ _.‐‑–-]*(?=[a-z])"#,
+            with: " ", options: .regularExpression) : normalized
+        let terms = ChineseSearch.matchingTerms(separated)
         guard !terms.isEmpty else { return nil }
         var tokens = Set<String>()
         for term in terms {

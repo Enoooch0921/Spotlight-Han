@@ -19,10 +19,10 @@ struct TaskComposerView: View {
                         TaskCreatedFeedback(message: created).transition(.opacity)
                     } else if store.composerReviewing, let draft = store.composerDraft {
                         Text(L.text("確認預覽")).font(.title3.weight(.semibold))
-                        TextField(L.text("事項名稱"), text: draftBinding(\.title)).textFieldStyle(.roundedBorder).accessibilityLabel(L.text("事項名稱"))
+                        TextField(L.text("事項名稱"), text: draftBinding(\.title, fallback: draft.title)).textFieldStyle(.roundedBorder).accessibilityLabel(L.text("事項名稱"))
                         Toggle(L.text(event ? "全天" : "只設定日期（不指定通知時間）"), isOn: allDayBinding)
                         DatePicker(L.text(event ? "開始" : "提醒時間"), selection: startBinding, displayedComponents: draft.isAllDay ? [.date] : [.date, .hourAndMinute])
-                        TaskRecurrencePicker(recurrence: draftBinding(\.recurrence), start: draft.start)
+                        TaskRecurrencePicker(recurrence: draftBinding(\.recurrence, fallback: draft.recurrence), start: draft.start)
                         if event {
                             DatePicker(L.text(draft.isAllDay ? "結束日期（含當天）" : "結束"), selection: endBinding, displayedComponents: draft.isAllDay ? [.date] : [.date, .hourAndMinute])
                             if !draft.isAllDay {
@@ -44,7 +44,8 @@ struct TaskComposerView: View {
                         Label((draft.recurrence == nil ? "" : L.text("首次") + "：") + dateDescription(draft.start, allDay: draft.isAllDay), systemImage: draft.isAllDay ? "sun.max" : "clock")
                         if let rule = draft.recurrence { TaskRecurrenceSummary(rule: rule, start: draft.start) }
                         if event {
-                            Text(L.text("結束") + "：" + dateDescription(draft.isAllDay ? Calendar.current.date(byAdding: .day, value: -1, to: draft.end)! : draft.end, allDay: draft.isAllDay)).foregroundStyle(.secondary)
+                            let displayedEnd = draft.isAllDay ? (Calendar.current.date(byAdding: .day, value: -1, to: draft.end) ?? draft.end) : draft.end
+                            Text(L.text("結束") + "：" + dateDescription(displayedEnd, allDay: draft.isAllDay)).foregroundStyle(.secondary)
                             if let offset = draft.alarmOffset { Text(L.format("提前 %@ 分鐘", String(Int(-offset / 60)))).foregroundStyle(.secondary) }
                         }
                         destination
@@ -60,14 +61,14 @@ struct TaskComposerView: View {
                     if !event, store.composerDraft?.recurrence != nil {
                         Text(L.text("重複提醒完成本次後，系統才會產生下一筆。")).font(.caption).foregroundStyle(.secondary)
                     }
-                    if !store.composerError.isEmpty {
-                        Label(L.text(store.composerError), systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
-                    } else if store.composerReviewing, let validationError {
-                        Label(L.text(validationError), systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
-                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                    .animation(store.motionEnabled ? LauncherMotion.results : nil, value: store.composerReviewing)
                     .animation(LauncherMotion.structure(enabled: store.motionEnabled), value: store.composerCreated != nil)
             }.disabled(store.actionInFlight)
+            if let error = store.composerError.isEmpty ? (store.composerReviewing ? validationError : nil) : store.composerError {
+                Label(L.text(error), systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
+                    .onChange(of: error, initial: true) { _, message in AccessibilityNotification.Announcement(L.text(message)).post() }
+            }
             Spacer(minLength: 0)
             Divider()
             HStack {
@@ -103,9 +104,8 @@ struct TaskComposerView: View {
         formatter.dateStyle = .full; formatter.timeStyle = allDay ? .none : .short
         return formatter.string(from: date) + (allDay ? " · " + L.text("全天") : "")
     }
-    private func draftBinding<T>(_ key: WritableKeyPath<TaskDraft, T>) -> Binding<T> {
-        let fallback = store.composerDraft![keyPath: key]
-        return Binding(get: { store.composerDraft?[keyPath: key] ?? fallback }, set: { value in
+    private func draftBinding<T>(_ key: WritableKeyPath<TaskDraft, T>, fallback: T) -> Binding<T> {
+        Binding(get: { store.composerDraft?[keyPath: key] ?? fallback }, set: { value in
             guard var draft = store.composerDraft else { return }
             draft[keyPath: key] = value; store.composerDraft = draft; store.composerError = ""
         })
@@ -122,10 +122,10 @@ struct TaskComposerView: View {
     private var endBinding: Binding<Date> {
         Binding(get: {
             guard let draft = store.composerDraft else { return Date() }
-            return draft.isAllDay ? Calendar.current.date(byAdding: .day, value: -1, to: draft.end)! : draft.end
+            return draft.isAllDay ? (Calendar.current.date(byAdding: .day, value: -1, to: draft.end) ?? draft.end) : draft.end
         }, set: { value in
             guard var draft = store.composerDraft else { return }
-            draft.end = draft.isAllDay ? Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: value))! : value
+            draft.end = draft.isAllDay ? (Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: value)) ?? value) : value
             store.composerDraft = draft; store.composerError = ""
         })
     }
@@ -135,10 +135,10 @@ struct TaskComposerView: View {
             draft.isAllDay = value
             if value {
                 draft.start = Calendar.current.startOfDay(for: draft.start)
-                draft.end = Calendar.current.date(byAdding: .day, value: 1, to: draft.start)!
+                draft.end = Calendar.current.date(byAdding: .day, value: 1, to: draft.start) ?? draft.start.addingTimeInterval(86400)
                 draft.alarmOffset = nil
             } else {
-                draft.start = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: draft.start)!
+                draft.start = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: draft.start) ?? draft.start
                 draft.end = draft.start.addingTimeInterval(3600)
             }
             store.composerDraft = draft; store.composerError = ""

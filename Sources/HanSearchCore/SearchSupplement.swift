@@ -2,7 +2,14 @@ import Foundation
 
 /// A verified alternative query, never a score boost or a change to stored text.
 public struct SearchSupplement: Hashable, Sendable {
-    public enum Kind: Hashable, Sendable { case zhuyinKeyboard, taiwanVocabulary }
+    public enum Kind: Hashable, Sendable { case zhuyinKeyboard, taiwanVocabulary, custom, spelling, homophone
+        public var priority: Int {
+            switch self {
+            case .zhuyinKeyboard: return 2
+            case .taiwanVocabulary, .custom: return 3
+            case .spelling, .homophone: return 4
+            }
+        } }
     public let kind: Kind
     public let query: String
     public init(kind: Kind, query: String) { self.kind = kind; self.query = query }
@@ -10,12 +17,14 @@ public struct SearchSupplement: Hashable, Sendable {
 }
 
 public enum TaiwanVocabulary {
-    // Deliberately small: no broad words such as 文件/檔案, 視頻/影片 or ambiguous AI synonyms.
+    // Core compound rules. SearchLexicon adds regional terms and user vocabulary.
     // Longest phrases win, so 打印機 never becomes 列印機 via the shorter 打印 rule.
     private static let groups = [
         ["印表機", "打印機"], ["隨身碟", "U盤"], ["滑鼠", "鼠標"],
         ["列印", "打印"], ["軟體", "軟件"], ["硬體", "硬件"]
     ].map { $0.map(ChineseSearch.normalized) }
+
+    private static let phrases = groups.flatMap { group in group.map { ($0, group) } }
 
     /// At most seven alternatives plus the original; only complete curated phrases are replaced.
     public static func alternatives(for query: String) -> [SearchSupplement] {
@@ -23,7 +32,7 @@ public enum TaiwanVocabulary {
         guard !text.isEmpty else { return [] }
         var variants = [""], cursor = text.startIndex, changed = false
         while cursor < text.endIndex {
-            let match = groups.flatMap { group in group.map { ($0, group) } }
+            let match = phrases
                 .filter { phrase, _ in
                     guard text[cursor...].hasPrefix(phrase) else { return false }
                     if phrase.first?.isASCII == true, cursor > text.startIndex {

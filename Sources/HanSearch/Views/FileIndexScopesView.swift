@@ -11,7 +11,7 @@ struct FileIndexScopesView: View {
                     IndexScopeFolderRow(url: root, unavailable: false) { store.removeRoot(root) }.disabled(store.catalogRefreshing)
                 }
                 ForEach(store.unavailableCatalogRoots, id: \.path) { root in
-                    IndexScopeFolderRow(url: root, unavailable: true, remove: nil)
+                    IndexScopeFolderRow(url: root, unavailable: true) { store.removeRoot(root) }.disabled(store.catalogRefreshing)
                 }
                 if store.catalogRoots.isEmpty && store.unavailableCatalogRoots.isEmpty { Text(L.text("尚未選擇搜尋範圍")).foregroundStyle(.secondary) }
                 Button(L.text("選擇檔名搜尋範圍…")) { store.chooseCatalogFolder() }.disabled(store.catalogRefreshing)

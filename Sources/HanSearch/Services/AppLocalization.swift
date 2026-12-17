@@ -19,10 +19,17 @@ enum L {
               let data = try? Data(contentsOf: url), let result = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return result
     }()
-    private static let templates: [(NSRegularExpression, String, String)] = english.keys.sorted {
+    // Generated once at build time so rendering visible rows in Simplified
+    // Chinese never invokes a Foundation transliterator for every label.
+    private static let hans: [String: String] = {
+        guard let path = Bundle.main.path(forResource: "Localizable", ofType: "strings", inDirectory: "zh-Hans.lproj"),
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String:String] else { return [:] }
+        return values
+    }()
+    private static let templates: [(NSRegularExpression, String, String)] = english.keys.filter { $0.contains("%@") }.sorted {
         $0.replacingOccurrences(of: "%@", with: "").count > $1.replacingOccurrences(of: "%@", with: "").count
     }.compactMap { key in
-        guard key.contains("%@") else { return nil }
         let pattern = "^" + key.components(separatedBy: "%@").map(NSRegularExpression.escapedPattern).joined(separator: "(.+?)") + "$"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return nil }
         return (regex, key, english[key]!)
@@ -32,10 +39,11 @@ enum L {
         let identifier = language.locale.identifier.lowercased()
         let chinese = identifier.hasPrefix("zh")
         let simplified = chinese && (identifier.contains("hans") || identifier.contains("cn") || identifier.contains("sg"))
-        if let result = english[value] { return chinese ? (simplified ? ChineseSearch.simplified(value) : value) : result }
+        if chinese && !simplified { return value }
+        if let result = english[value] { return simplified ? (hans[value] ?? ChineseSearch.simplified(value)) : result }
         for (regex, key, translation) in templates {
             guard let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { continue }
-            let translatedKey = chinese ? (simplified ? ChineseSearch.simplified(key) : key) : translation
+            let translatedKey = simplified ? (hans[key] ?? ChineseSearch.simplified(key)) : translation
             let pieces = translatedKey.components(separatedBy: "%@")
             guard pieces.count == match.numberOfRanges else { continue }
             var result = pieces[0]

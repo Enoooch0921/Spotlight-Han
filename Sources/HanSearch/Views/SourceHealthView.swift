@@ -4,6 +4,7 @@ import HanSearchCore
 struct SourceHealthView: View {
     let health: SourceHealth?
     var now = Date()
+    var compact = false
     private var label: String {
         guard let health else { return "未連接" }
         switch health.phase {
@@ -48,30 +49,35 @@ struct SourceHealthView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Label(L.text(label), systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(color)
-            if let updated = health?.lastSuccess {
-                Text(L.format("上次完整更新：%@", updated.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L.language.locale)))).font(.caption2).foregroundStyle(.secondary)
-            } else if let partial = health?.partialUpdate {
-                Text(L.format("部分資料讀取於：%@", partial.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L.language.locale)))).font(.caption2).foregroundStyle(.secondary)
-            } else if health != nil { Text(L.text("尚無完整更新記錄")).font(.caption2).foregroundStyle(.secondary) }
+            Label(L.text(label), systemImage: symbol).font(.caption.weight(.medium)).foregroundStyle(color).lineLimit(1)
+            if !compact {
+                if let updated = health?.lastSuccess {
+                    Text(L.format("上次完整更新：%@", updated.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L.language.locale)))).font(.caption2).foregroundStyle(.secondary)
+                } else if let partial = health?.partialUpdate {
+                    Text(L.format("部分資料讀取於：%@", partial.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L.language.locale)))).font(.caption2).foregroundStyle(.secondary)
+                } else if health != nil { Text(L.text("尚無完整更新記錄")).font(.caption2).foregroundStyle(.secondary) }
+            }
         }.accessibilityElement(children: .combine)
     }
 }
 
 struct SearchSourceHealthBanner: View {
     @ObservedObject var store: SearchStore
+    @Environment(\.colorScheme) private var colorScheme
     private let sourceOrder: [SearchMode] = [.names,.contents,.notes,.contacts,.calendar,.reminders,.mail,.shortcuts,.alarms]
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 30)) { context in
             let attention = sourceOrder.filter { store.sourceHealth[$0]?.needsAttention(at: context.date) == true }
             let visible = store.mode == .all ? Array(attention.prefix(2)) : (store.sourceHealth[store.mode] == nil ? [] : [store.mode])
+            let compact = store.mode == .all
+            let bannerShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
             if !visible.isEmpty {
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(visible, id: \.self) { source in
-                        HStack(alignment: .top, spacing: 12) {
-                            Text(L.text(source.rawValue)).font(.caption.weight(.medium)).frame(width: 58, alignment: .leading)
-                            SourceHealthView(health: store.sourceHealth[source], now: context.date)
-                            Spacer(minLength: 2)
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(L.text(source.rawValue)).font(.caption.weight(.semibold)).foregroundStyle(.primary).frame(width: 56, alignment: .leading)
+                            SourceHealthView(health: store.sourceHealth[source], now: context.date, compact: compact)
+                            Spacer(minLength: 4)
                             if store.shouldOfferSourcePrivacy(source) {
                                 Button(L.text("開啟隱私權設定")) { store.openSourcePrivacy(source) }.controlSize(.small)
                             }
@@ -79,12 +85,38 @@ struct SearchSourceHealthBanner: View {
                                 .disabled(store.connecting.contains(source) || store.authorizationInFlight || store.actionInFlight || (source == .names && store.catalogRefreshing) || (source == .contents && store.indexing))
                         }
                     }
+                    PendingSourceConnectionsButton(store: store).controlSize(.small)
                     if store.mode == .all && attention.count > 2 {
                         SettingsLink { Text(L.format("另有 %@ 個來源需要注意，查看設定", String(attention.count - 2))) }.font(.caption)
                     }
-                }.padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Color.orange.opacity(attention.isEmpty ? 0 : 0.07))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(
+                    attention.isEmpty
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04)
+                        : Color.orange.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                    in: bannerShape
+                )
+                .overlay(
+                    bannerShape.strokeBorder(
+                        attention.isEmpty ? Color.primary.opacity(0.08) : Color.orange.opacity(colorScheme == .dark ? 0.28 : 0.22),
+                        lineWidth: 0.5
+                    )
+                )
+                .padding(.horizontal, 14).padding(.vertical, 6)
             }
+        }
+    }
+}
+
+struct PendingSourceConnectionsButton: View {
+    @ObservedObject var store: SearchStore
+    var body: some View {
+        let sources = store.pendingPermissionSources
+        if sources.count > 1 {
+            Button(L.format("一次連接 %@ 個來源", String(sources.count))) { store.connectSources(sources) }
+                .help(sources.map { L.text($0.rawValue) }.joined(separator: "、"))
+                .disabled(store.setupRunning || store.authorizationInFlight || store.actionInFlight)
         }
     }
 }

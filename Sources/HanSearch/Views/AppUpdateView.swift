@@ -36,7 +36,7 @@ struct AppUpdateBanner: View {
                 Spacer()
                 Link(L.text("下載 DMG"), destination: update.dmgURL)
                 Button(L.text("稍後")) { updater.dismissedVersion = update.version }.buttonStyle(.plain)
-            }.padding(.horizontal, 18).padding(.vertical, 10).spotlightGlass(Capsule())
+            }.padding(.horizontal, 18).padding(.vertical, 10).spotlightBodySurface(Capsule())
         }
     }
 }

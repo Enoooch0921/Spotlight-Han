@@ -59,8 +59,10 @@ final class PDFQuickPreviewSession {
     }
     deinit { if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) }; loadCancellation.cancel(); searchCancellation.cancel(); ocrCancellation.cancel() }
 
+    var ready: (() -> Void)?
+    private var userNavigated = false
     func open(_ request: FilePreviewRequest) {
-        close(); self.request = request
+        close(keepingDisplay: true); self.request = request
         let token = generation, cancellation = loadCancellation
         status = "正在載入 PDF…"; report()
         loadTask = Task { [weak self] in
@@ -72,7 +74,7 @@ final class PDFQuickPreviewSession {
                     return PreviewPDFDocument(document)
                 }
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.loadTask = nil; self.view.document = loaded.document
+                self.loadTask = nil; self.view.document = loaded.document; self.userNavigated = false; self.ready?()
                 self.hitPages = Array(Set(request.pages.filter { $0 > 0 && $0 <= loaded.document.pageCount })).sorted()
                 if let page = loaded.document.page(at: (self.hitPages.first ?? 1) - 1) { self.view.go(to: page) }
                 self.status = "正在標示命中文字…"; self.report()
@@ -85,16 +87,17 @@ final class PDFQuickPreviewSession {
         }
         report()
     }
-    func close() {
+    func close(keepingDisplay: Bool = false) {
         generation = UUID(); loadTask?.cancel(); searchTask?.cancel(); ocrTask?.cancel()
         loadTask = nil; searchTask = nil; ocrTask = nil
         loadCancellation.cancel(); searchCancellation.cancel(); ocrCancellation.cancel()
         loadCancellation = ProcessCancellation(); searchCancellation = ProcessCancellation(); ocrCancellation = ProcessCancellation()
-        request = nil; view.document = nil; view.highlightedSelections = []
+        request = nil; if !keepingDisplay { view.document = nil; view.highlightedSelections = [] }
         nativeMatches = []; locatedOCR = []; annotations = [:]; hitPages = []; status = ""; ocrStatus = ""
     }
     private func search(_ request: FilePreviewRequest, generation token: UUID) {
         let cancellation = searchCancellation
+        let startPage = currentIndex, startPoint = view.currentDestination?.point
         searchTask = Task { [weak self] in
             do {
                 let result = try await PreviewReadQueue.run(cancellation: cancellation) {
@@ -114,8 +117,10 @@ final class PDFQuickPreviewSession {
                         return selection
                     }
                 }
-                if request.pages.isEmpty, let first = result.pages.first { self.go(to: first.pageIndex + 1) }
-                else { self.scrollToMatch(on: self.currentIndex) }
+                if !self.userNavigated, self.currentIndex == startPage, self.view.currentDestination?.point == startPoint {
+                    if request.pages.isEmpty, let first = result.pages.first { self.go(to: first.pageIndex + 1) }
+                    else { self.scrollToMatch(on: self.currentIndex) }
+                }
                 self.status = result.limited ? "已標示部分命中；大型 PDF 的預覽搜尋有讀取上限。" : result.pages.isEmpty ? "未找到可標示的文字；可繼續翻頁查看。" : "已標示繁簡相符的搜尋文字"
                 self.report(); self.locateCurrentOCRPage()
             } catch {
@@ -130,6 +135,7 @@ final class PDFQuickPreviewSession {
         view.go(to: page); scrollToMatch(on: pageNumber - 1); pageChanged()
     }
     func moveHit(_ direction: Int) {
+        userNavigated = true
         let current = currentIndex + 1
         let target = direction > 0 ? hitPages.first(where: { $0 > current }) ?? hitPages.first : hitPages.last(where: { $0 < current }) ?? hitPages.last
         if let target { go(to: target) }
@@ -144,6 +150,7 @@ final class PDFQuickPreviewSession {
         report(); locateCurrentOCRPage()
     }
     private func locateCurrentOCRPage() {
+        guard loadTask == nil else { return }
         guard let request, request.isOCR, let page = view.currentPage else { return }
         let index = currentIndex
         guard request.pages.contains(index + 1), !locatedOCR.contains(index), (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import HanSearchCore
 
 private final class VerificationFixture: @unchecked Sendable {
@@ -25,6 +26,8 @@ private final class VerificationFixture: @unchecked Sendable {
 private final class IndexFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var calls: [String] = []
+    private var oldToken: ProcessCancellation?
+    var oldCancelled: Bool { lock.lock(); defer { lock.unlock() }; return oldToken?.isCancelled == true }
     private var oldDone = false
     let local: URL
     init(local: URL) { self.local = local }
@@ -32,7 +35,10 @@ private final class IndexFixture: @unchecked Sendable {
     func started(_ query: String) -> Bool { lock.lock(); defer { lock.unlock() }; return calls.contains(query) }
     var oldFinished: Bool { lock.lock(); defer { lock.unlock() }; return oldDone }
     func search(_ query: String, _ cancellation: ProcessCancellation) -> SearchResponse {
-        lock.lock(); calls.append(query); lock.unlock()
+        lock.lock()
+        if query == "舊查詢" { oldToken = cancellation }
+        calls.append(query)
+        lock.unlock()
         if query == "舊查詢" {
             // A late provider response must be ignored even if it does not cooperate with cancellation.
             Thread.sleep(forTimeInterval: 0.6)
@@ -70,6 +76,17 @@ private final class IndexFixture: @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
         let fixture = IndexFixture(local: local)
         let store = SearchStore(loadSources: false, fileAccess: FileAccessBookmarks(defaults: defaults), taskPreferences: defaults, sourcePreferences: defaults, contentSearcher: { fixture.search($0, $1) }, documentIndexURL: root.appendingPathComponent("Index/test.sqlite"))
+        var resets = 0
+        let subscription = store.objectWillChange.sink { resets += 1 }
+        let previousToken = store.documentVerificationGeneration
+        store.resetDocumentVerification()
+        precondition(resets == 0 && previousToken != store.documentVerificationGeneration,
+                     "An empty reset must reject stale work without invalidating SwiftUI")
+        store.verifyingDocumentContents = true
+        resets = 0
+        store.resetDocumentVerification()
+        precondition(resets == 1 && !store.verifyingDocumentContents)
+        subscription.cancel()
         func wait(line: UInt = #line, _ condition: @escaping @MainActor () -> Bool) async throws {
             for _ in 0..<500 { if condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
             preconditionFailure("Document wait at line \(line): searching=\(store.searching), indexing=\(store.indexing), results=\(store.results.count), calls=\(fixture.count)")
@@ -91,8 +108,52 @@ private final class IndexFixture: @unchecked Sendable {
         try await wait { fixture.oldFinished }
         try await Task.sleep(for: .milliseconds(50))
         precondition(store.results.map(\.id) == ["/fixture/new.pdf"])
+        let previousCalls = fixture.count
+        store.editQuery("舊查詢")
+        precondition(store.searching && store.results.isEmpty && store.selection == nil)
+        try await wait { fixture.count == previousCalls + 1 }
+        store.searchIfNeeded()
+        precondition(!fixture.oldCancelled, "The matching view notification must not restart the worker")
+        store.editQuery("新查詢")
+        precondition(fixture.oldCancelled, "The editor must cancel the active system query synchronously")
+        store.searchIfNeeded()
+        try await wait { !store.searching }
+        try await Task.sleep(for: .milliseconds(650))
+        precondition(fixture.count == previousCalls + 2 && store.results.map(\.id) == ["/fixture/new.pdf"])
+        precondition(store.cachedGlobalQuery == "新查詢" && store.cachedGlobalContents.map(\.id) == ["/fixture/new.pdf"])
+        store.editQuery("")
+        precondition(!store.searching && store.primaryResultIDs.isEmpty && store.selection == nil)
+        store.query = "一般更新"
+        store.searchIfNeeded()
+        precondition(store.searching, "Programmatic queries must still be processed")
+        store.editQuery("")
         store.query = "內文測試詞 失敗"; store.search(); try await wait { !store.searching }
         precondition(store.results.contains { $0.id == local.path } && store.notice == "fixture-index-failure")
+        // A personal batch can finish without changing any files. A cached
+        // system batch can fail, return the same files, or replace them.
+        let rankedFile = root.appendingPathComponent("合成音訊失敗.txt")
+        let cachedFile = SearchItem(url: root.appendingPathComponent("舊的補充.pdf"), source: "fixture")
+        store.entries = [CatalogEntry(url: rankedFile)]
+        store.personal = [PersonalRecord(id: "note:stage", title: "合成音訊", subtitle: "", text: "測試",
+            symbol: "note", mode: .notes, action: .note("stage"))]
+        store.cachedGlobalQuery = "合成音訊失敗"
+        store.cachedGlobalContents = [cachedFile]
+        store.editQuery("合成音訊失敗")
+        try await wait { !store.searching }
+        precondition(Set(store.results.map(\.id)) == [rankedFile.path, cachedFile.id])
+        precondition(store.notice == "fixture-index-failure")
+        store.cachedGlobalQuery = "合成音訊"
+        store.editQuery("合成音訊")
+        try await wait { !store.searching }
+        let finalIDs = store.results.map(\.id)
+        precondition(Set(finalIDs) == [rankedFile.path, "/fixture/new.pdf"])
+        precondition(store.quickResults.contains { $0.id == "quick:note:stage" })
+        store.search()
+        try await wait { !store.searching }
+        precondition(store.results.map(\.id) == finalIDs && store.cachedGlobalContents.map(\.id) == ["/fixture/new.pdf"])
+        store.entries = []
+        store.personal = []
+        print("PASS: ranked file batches survive personal results and failed, replaced or unchanged system supplements")
         let beforeCalculator = fixture.count
         store.query = "2+3"; store.search(); try await wait { !store.searching }
         precondition(fixture.count == beforeCalculator && store.quickResults.contains { $0.id == "quick:calculator" })

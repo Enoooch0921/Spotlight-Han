@@ -13,7 +13,7 @@ struct OnboardingFilesPage: View {
                     if store.catalogRoots.isEmpty { store.chooseCatalogFolder() } else { settings(.files) }
                 }.disabled(store.catalogRefreshing)
             }
-            indexPanel(title: "文件全文", detail: "讀取 Word、PDF、PPTX、XLSX、文字及圖片；掃描頁與圖片用 Apple Vision 辨識，結果顯示片段與 PDF 頁碼。", symbol: "doc.text.magnifyingglass", mode: .contents, roots: store.documentRoots) {
+            indexPanel(title: "文件全文", detail: "索引 Word 段落、PDF 頁面、投影片、儲存格與字幕時間碼。掃描頁與圖片可用 Apple Vision 在本機辨識。", symbol: "doc.text.magnifyingglass", mode: .contents, roots: store.documentRoots) {
                 HStack {
                     Button(L.text(store.documentRoots.isEmpty ? "選擇文件範圍…" : "管理文件範圍…")) {
                         if store.documentRoots.isEmpty { store.chooseFolder() } else { settings(.files) }

@@ -21,7 +21,11 @@ struct UserApplicationGroup: Codable, Identifiable, Equatable {
 final class AppLibraryStore: ObservableObject {
     @Published private(set) var applications: [InstalledApplication] = []
     @Published var group: ApplicationGroup = .all
-    @Published var selection: String?
+    let cursor = ResultCursor()
+    var selection: String? {
+        get { cursor.id }
+        set { if cursor.id != newValue { cursor.id = newValue } }
+    }
     @Published var selectedCustomGroupID: String?
     @Published var isEditingCategory = false
     @Published var isPreviewingSuggestions = false
@@ -39,7 +43,19 @@ final class AppLibraryStore: ObservableObject {
     private let loader: @Sendable () -> [InstalledApplication]
     var onOpened: ((InstalledApplication, String) -> Void)?
     var rankSearch: (([InstalledApplication], String) -> [InstalledApplication])?
-    var customAliases: ((InstalledApplication) -> [String])?
+    var customAliases: ((InstalledApplication) -> [String])? { didSet { invalidateMatches() } }
+    var lexicon = SearchLexicon() { didSet { invalidateMatches(); objectWillChange.send() } }
+    var onReload: (() -> Void)?
+    private let watcher = DocumentIndexWatcher()
+    private var pendingReload = false
+    private var cachedMatches: (query: String, apps: [InstalledApplication], supplements: [String: SearchSupplement])?
+    func invalidateMatches() { cachedMatches = nil }
+    func monitorInstallations() {
+        watcher.start(roots: ApplicationCatalog.defaultRoots, excluded: FileCatalog.cacheURL, reconcile: false) { [weak self] in
+            Task { @MainActor in self?.refresh(force: true) }
+        }
+        refresh()
+    }
     private let opener: (URL) -> Bool
     private var updated: Date?
     init(defaults: UserDefaults = .standard, loader: @escaping @Sendable () -> [InstalledApplication] = { ApplicationCatalog.scan() }, opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
@@ -54,13 +70,18 @@ final class AppLibraryStore: ObservableObject {
         listView = defaults.bool(forKey: "appLibrary.list.v1")
     }
     func refresh(force: Bool = false) {
-        guard !loading, force || updated == nil || Date().timeIntervalSince(updated!) > 30 else { return }
+        if loading { pendingReload = pendingReload || force; return }
+        if !force, let updated, Date().timeIntervalSince(updated) < 300 { return }
         loading = true
         let loader = loader
         Task {
             let apps = await Task.detached(priority: .utility, operation: loader).value
-            applications = apps; updated = Date(); loading = false
+            let changed = applications != apps
+            if changed { invalidateMatches(); applications = apps }
+            updated = Date(); loading = false
             if !apps.contains(where: { $0.id == selection }) { selection = items(query: "").first?.id }
+            if changed { onReload?() }
+            if pendingReload { pendingReload = false; refresh(force: true) }
         }
     }
     func category(_ app: InstalledApplication) -> ApplicationGroup {
@@ -72,16 +93,58 @@ final class AppLibraryStore: ObservableObject {
         return app.group.rawValue
     }
     var selectedTitle: String { customGroups.first { $0.id == selectedCustomGroupID }?.name ?? L.text(group.title) }
-    func select(_ group: ApplicationGroup) { selectedCustomGroupID = nil; self.group = group }
+    func select(_ group: ApplicationGroup) {
+        if selectedCustomGroupID != nil { selectedCustomGroupID = nil }
+        if self.group != group { self.group = group }
+    }
     func selectCustom(_ id: String) { guard customGroups.contains(where: { $0.id == id }) else { return }; group = .all; selectedCustomGroupID = id }
     func isPinned(_ app: InstalledApplication) -> Bool { pinned.contains(app.preferenceID) }
+    private func matching(_ query: String) -> [InstalledApplication] {
+        if query.isEmpty { return applications }
+        if let cachedMatches, cachedMatches.query == query { return cachedMatches.apps }
+        let prepared = SearchLexicon.$current.withValue(lexicon) { ApplicationQuery(query) }
+        if prepared.isEmpty { return applications }
+        let needle = ChineseSearch.applicationKey(query)
+        let aliasNeedle = ChineseSearch.normalized(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        var supplements: [String: SearchSupplement] = [:]
+        var scored: [(app: InstalledApplication, score: Int)] = []
+        for app in applications {
+            let extra = customAliases?(app) ?? []
+            let manual = extra.contains { ChineseSearch.normalized($0) == aliasNeedle }
+            guard let match = manual ? ApplicationMatch.primary : app.match(prepared) else { continue }
+            if case .supplement(let reason) = match { supplements[app.id] = reason }
+            let name = app.compactName
+            let alias = manual || app.hasAlias(normalized: aliasNeedle)
+            let score = app.name == query ? 5 : name == needle ? 4 : alias ? 3 : name.hasPrefix(needle) ? 2 : name.contains(needle) ? 1 : 0
+            scored.append((app, score))
+        }
+        scored.sort { a, b in
+            if a.score != b.score { return a.score > b.score }
+            let order = a.app.name.localizedStandardCompare(b.app.name)
+            return order == .orderedSame ? a.app.id < b.app.id : order == .orderedAscending
+        }
+        let apps = scored.map(\.app)
+        cachedMatches = (query, apps, supplements)
+        return apps
+    }
+    // One pass per sidebar render. Category counts do not require ranking or sorting.
+    func counts(query: String) -> [String: Int] {
+        let apps = matching(query)
+        let recentIDs = Set(recent)
+        var counts = [ApplicationGroup.all.rawValue: apps.count]
+        for app in apps {
+            if isPinned(app) { counts[ApplicationGroup.pinned.rawValue, default: 0] += 1 }
+            if recentIDs.contains(app.preferenceID) { counts[ApplicationGroup.recent.rawValue, default: 0] += 1 }
+            if app.isSystemApplication { counts[ApplicationGroup.system.rawValue, default: 0] += 1 }
+            counts[categoryID(app), default: 0] += 1
+        }
+        return counts
+    }
     func items(query: String, group requested: ApplicationGroup? = nil, custom: String? = nil) -> [InstalledApplication] {
         let scope = requested ?? group
         let customID = custom ?? (requested == nil ? selectedCustomGroupID : nil)
-        let terms = ChineseSearch.terms(ChineseSearch.normalized(query))
-        let aliasesForApp = customAliases
-        let matches = applications.filter { app in
-            guard app.matches(terms: terms) || ApplicationAliases.matches(query, aliases: (aliasesForApp?(app) ?? []).map(ChineseSearch.normalized)) else { return false }
+        if query.isEmpty, customID == nil, scope == .all { return applications }
+        let matches = matching(query).filter { app in
             if let customID { return categoryID(app) == customID }
             switch scope {
             case .all: return true
@@ -91,30 +154,20 @@ final class AppLibraryStore: ObservableObject {
             default: return categoryID(app) == scope.rawValue
             }
         }
-        let sorted = matches.sorted { a, b in
-            if customID == nil && scope == .recent {
-                let x = recent.firstIndex(of: a.preferenceID) ?? Int.max, y = recent.firstIndex(of: b.preferenceID) ?? Int.max
-                if x != y { return x < y }
-            }
-            if !terms.isEmpty, customID != nil || scope != .recent {
-                func relevance(_ app: InstalledApplication) -> Int {
-                    let name = ChineseSearch.applicationKey(app.name), needle = ChineseSearch.applicationKey(query)
-                    return name == needle ? 4 : ApplicationAliases.matches(query, aliases: app.aliases + (aliasesForApp?(app) ?? []).map(ChineseSearch.normalized)) ? 3 : name.hasPrefix(needle) ? 2 : name.contains(needle) ? 1 : 0
-                }
-                let x = relevance(a), y = relevance(b)
-                if x != y { return x > y }
-            }
-            let order = a.name.localizedStandardCompare(b.name)
-            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
-        }
         let ranked: [InstalledApplication]
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, customID != nil || scope != .recent { ranked = rankSearch?(sorted, query) ?? sorted }
-        else { ranked = sorted }
-        return ranked.filter { supplement(for: $0, query: query) == nil } + ranked.filter { supplement(for: $0, query: query) != nil }
+        if customID == nil && scope == .recent {
+            ranked = matches.sorted { (recent.firstIndex(of: $0.preferenceID) ?? .max) < (recent.firstIndex(of: $1.preferenceID) ?? .max) }
+        } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ranked = rankSearch?(matches, query) ?? matches
+        } else { return matches }
+        guard let cache = cachedMatches, cache.query == query, !cache.supplements.isEmpty else { return ranked }
+        return ranked.sorted { (cache.supplements[$0.id]?.kind.priority ?? 0) < (cache.supplements[$1.id]?.kind.priority ?? 0) }
     }
     func supplement(for app: InstalledApplication, query: String) -> SearchSupplement? {
+        if query.isEmpty { return nil }
+        if let cachedMatches, cachedMatches.query == query { return cachedMatches.supplements[app.id] }
         if ApplicationAliases.matches(query, aliases: customAliases?(app) ?? []) { return nil }
-        return app.supplement(for: query)
+        return SearchLexicon.$current.withValue(lexicon) { app.supplement(for: query) }
     }
     func setCategory(_ app: InstalledApplication, group: ApplicationGroup?) {
         if let group, ApplicationGroup.assignable.contains(group) { overrides[app.preferenceID] = group.rawValue }

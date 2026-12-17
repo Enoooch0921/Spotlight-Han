@@ -60,6 +60,37 @@ extension ChineseSearchTests {
             context.closePDF()
         }
         pdf(pdfURL, count: 2, mixed: true)
+        // Simulate a stalled Vision request without sleeping for the watchdog.
+        let retryRoot = base.appendingPathComponent("Timeout")
+        try fm.createDirectory(at: retryRoot, withIntermediateDirectories: true)
+        try fm.copyItem(at: pdfURL, to: retryRoot.appendingPathComponent("retry.pdf"))
+        let retryDB = base.appendingPathComponent("TimeoutIndex/Documents.sqlite")
+        var timeout = PersistentDocumentIndex(databaseURL: retryDB)
+        timeout.recognizePDFPage = { _, _, _ in throw DocumentReadReason.ocrTimedOut }
+        let pending = try timeout.synchronize(roots: [retryRoot])
+        precondition(pending.pendingOCR == 1 && pending.ocrPages == 0 && pending.searchable == 1)
+        try check(timeout.search(query: "Selectable", roots: [retryRoot]).items.first?.matchPages == [1])
+        let suspended = PersistentDocumentIndex(databaseURL: retryDB, ocrScheduler: OCRWorkScheduler { .audioInput })
+        let paused = try suspended.synchronize(roots: [retryRoot], continuingOCR: true)
+        precondition(paused.deferredOCR == 1 && paused.pendingOCR == 0)
+        let interruptedRetry = ProcessCancellation()
+        interruptedRetry.cancel()
+        do {
+            _ = try timeout.synchronize(roots: [retryRoot], cancellation: interruptedRetry, continuingOCR: true)
+            preconditionFailure("Paused retry must remain cancellable")
+        } catch is CancellationError {}
+        let exhausted = try timeout.synchronize(roots: [retryRoot], continuingOCR: true)
+        precondition(exhausted.pendingOCR == 0 && exhausted.unfinished == 1 && exhausted.issues.first?.reason == .ocrTimedOut)
+        var restored = PersistentDocumentIndex(databaseURL: retryDB)
+        restored.recognizePDFPage = { _, _, _ in "RECOVEREDPAGE" }
+        let skipped = try restored.synchronize(roots: [retryRoot], continuingOCR: true)
+        precondition(skipped.reused == 1 && skipped.ocrPages == 0)
+        let fresh = try timeout.synchronize(roots: [retryRoot])
+        precondition(fresh.pendingOCR == 1)
+        let complete = try restored.synchronize(roots: [retryRoot], continuingOCR: true)
+        precondition(complete.ocrPages == 1 && complete.unfinished == 0)
+        try check(restored.search(query: "RECOVEREDPAGE", roots: [retryRoot]).items.first?.matchPages == [2])
+        try check(restored.search(query: "Selectable", roots: [retryRoot]).items.first?.matchPages == [1])
         precondition(PDFDocument(url: pdfURL)?.page(at: 1)?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true, "Fixture scan must not already contain a text layer")
         let long = root.appendingPathComponent("long.pdf"); pdf(long, count: 9)
         let database = base.appendingPathComponent("Index/Documents.sqlite")

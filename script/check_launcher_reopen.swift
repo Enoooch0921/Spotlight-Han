@@ -40,6 +40,20 @@ import HanSearchCore
         precondition(restored.reopenBehavior == .keep && restored.reopenRetention == 97 && restored.defaultSearchMode == .apps)
         restored.prepareLauncherForOpening(now: start)
         precondition(restored.mode == .apps && restored.query.isEmpty)
+        var immediate = 0
+        restored.onCategoryChanged = { immediate += 1 }
+        restored.chooseCategory(.apps)
+        precondition(immediate == 0)
+        restored.chooseCategory(.names)
+        restored.chooseCategory(.all)
+        restored.chooseCategory(.apps)
+        precondition(immediate == 3)
+        restored.query = "合成"
+        restored.chooseCategory(.names)
+        restored.query = ""
+        restored.chooseCategory(.shortcuts)
+        restored.mode = .apps
+        precondition(immediate == 3)
         defaults.set(-10, forKey: "searchReopenRetention.v1")
         precondition(makeStore().reopenRetention == 180)
         defaults.set(Double.infinity, forKey: "searchReopenRetention.v1")
