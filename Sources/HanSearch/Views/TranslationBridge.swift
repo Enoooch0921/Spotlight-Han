@@ -162,7 +162,7 @@ struct TranslationSetupView: View {
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(L.text("查看系統語言下載")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension?translation")!) }
+                Button(L.text("查看系統語言下載")) { WorkspaceOpener.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension?translation")!) }
                 Button(L.text("檢查狀態")) { Task { await check() } }.disabled(busy)
                 Button(L.text("完成")) { monitoring = false; closed = true; close() }
             }

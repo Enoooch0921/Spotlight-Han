@@ -260,5 +260,5 @@ final class FileQuickPreviewController: NSWindowController, NSWindowDelegate {
     }
     @objc private func previousHit() { pdf?.moveHit(-1) }
     @objc private func nextHit() { pdf?.moveHit(1) }
-    @objc private func openOriginal() { if let request { NSWorkspace.shared.open(request.url) } }
+    @objc private func openOriginal() { if let request { WorkspaceOpener.open(request.url) } }
 }

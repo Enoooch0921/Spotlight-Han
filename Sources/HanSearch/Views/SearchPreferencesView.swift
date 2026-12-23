@@ -23,7 +23,7 @@ struct SearchPreferencesView: View {
                         Label(L.text(store.hotkeyError), systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
                         Spacer()
                         Button(L.text("開啟 Spotlight 快捷鍵開關")) {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight")!)
+                            WorkspaceOpener.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight")!)
                         }
                     }
                 }

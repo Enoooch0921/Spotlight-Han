@@ -319,7 +319,7 @@ final class SearchStore: ObservableObject {
              source == .calendar ? try await PersonalSources.calendar() : try await PersonalSources.reminders()
          },
          eventCalendarLoader: @escaping @MainActor () -> [TaskCalendarChoice] = { TaskService.eventCalendars() },
-         resultOpener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) },
+         resultOpener: @escaping (URL) -> Bool = { WorkspaceOpener.open($0) },
          noteOpener: @escaping @Sendable (String) async throws -> Void = { id in try await Task.detached { try PersonalSources.openNote(id) }.value },
          contentSearcher: (@Sendable (String, ProcessCancellation) -> SearchResponse)? = nil,
          documentPreviewLoader: @escaping @Sendable (URL, String) async -> DocumentPreview = { url, query in await DocumentPreviewStore.shared.preview(url: url, query: query) },

@@ -18,23 +18,28 @@ final class OCRWorkActivityMonitor: @unchecked Sendable {
     @MainActor private func start() {
         guard timer == nil else { return }
         lock.lock(); generation = UUID(); let token = generation; value.audio = .unavailable; lock.unlock()
-        updateApps()
+        queue.async { [weak self] in self?.updateApps(generation: token) }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.updateApps() }
+                self?.queue.async { self?.updateApps(generation: token) }
             })
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .seconds(2), leeway: .milliseconds(250))
         timer.setEventHandler { [weak self] in
             self?.updateAudio(generation: token)
-            Task { @MainActor [weak self] in if self?.timer != nil { self?.updateApps() } }
+            self?.updateApps(generation: token)
         }; timer.resume(); self.timer = timer
         changed?()
     }
-    @MainActor private func updateApps() {
+    /// Each bundle identifier can be a blocking LaunchServices request, and those
+    /// stall while another app is launching. Always run this on `queue`.
+    private func updateApps(generation token: UUID) {
         let names = Self.protectedAppNames(bundleIdentifiers: NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        update { $0.protectedApp = names }
+        lock.lock()
+        guard generation == token else { lock.unlock(); return }
+        let didChange = value.protectedApp != names; value.protectedApp = names; lock.unlock()
+        if didChange { changed?() }
     }
     static func protectedAppNames(bundleIdentifiers: [String]) -> String? {
         Set(bundleIdentifiers.compactMap { protectedApps[$0] }).sorted().joined(separator: "、").nilIfEmpty
@@ -51,10 +56,6 @@ final class OCRWorkActivityMonitor: @unchecked Sendable {
         timer?.cancel(); timer = nil
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }; observers = []
         lock.lock(); generation = UUID(); value = OCRWorkActivity(); lock.unlock()
-    }
-    private func update(_ mutate: (inout OCRWorkActivity) -> Void) {
-        lock.lock(); let old = value; mutate(&value); let didChange = old != value; lock.unlock()
-        if didChange { changed?() }
     }
     deinit {
         timer?.cancel()

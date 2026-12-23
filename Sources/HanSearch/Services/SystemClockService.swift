@@ -11,9 +11,9 @@ enum SystemClockService {
     }
     @MainActor static func install() {
         guard let url = Bundle.main.url(forResource: shortcutName, withExtension: "shortcut") else { return }
-        NSWorkspace.shared.open(url)
+        WorkspaceOpener.open(url)
     }
-    @MainActor static func openClock() { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Clock.app")) }
+    @MainActor static func openClock() { WorkspaceOpener.open(URL(fileURLWithPath: "/System/Applications/Clock.app")) }
 
     static func create(_ plan: TaskPlan) throws -> String {
         guard try isConnected() else { throw ProcessFailure.failed("請至設定按「連接系統時鐘」，加入一次橋接捷徑，再執行此指令。") }

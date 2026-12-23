@@ -58,7 +58,7 @@ final class AppLibraryStore: ObservableObject {
     }
     private let opener: (URL) -> Bool
     private var updated: Date?
-    init(defaults: UserDefaults = .standard, loader: @escaping @Sendable () -> [InstalledApplication] = { ApplicationCatalog.scan() }, opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+    init(defaults: UserDefaults = .standard, loader: @escaping @Sendable () -> [InstalledApplication] = { ApplicationCatalog.scan() }, opener: @escaping (URL) -> Bool = { WorkspaceOpener.open($0) }) {
         self.defaults = defaults; self.loader = loader; self.opener = opener
         pinned = Set(defaults.stringArray(forKey: "appLibrary.pinned.v1") ?? [])
         recent = defaults.stringArray(forKey: "appLibrary.recent.v1") ?? []
