@@ -89,9 +89,14 @@ grep -Eq '^CodeDirectory .*flags=0x[[:xdigit:]]+\(([^,]+,)*runtime(,|\))' <<<"$s
 codesign -d --entitlements - --xml "$app" 2>/dev/null | python3 -c '
 import plistlib, sys
 entitlements = plistlib.loads(sys.stdin.buffer.read())
-if entitlements != {"com.apple.security.automation.apple-events": True}:
+if entitlements != {
+    "com.apple.security.automation.apple-events": True,
+    "com.apple.security.personal-information.calendars": True,
+}:
     raise SystemExit("Unexpected Release entitlements")
-'
+if not plistlib.load(open(sys.argv[1], "rb")).get("NSCalendarsFullAccessUsageDescription", "").strip():
+    raise SystemExit("Missing Calendar full access usage description")
+' "$plist"
 if [[ "$mode" != --local ]]; then
   grep -q '^Authority=Developer ID Application:' <<<"$sign_info"
   grep -q "^TeamIdentifier=$team$" <<<"$sign_info"

@@ -2,7 +2,7 @@
 
 [← 回到專案首頁](../README.md)
 
-本頁適用於 [Spotlight Han v1.2.0](releases/v1.2.0.md)。[下載 Apple Silicon 版](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0)。
+本頁適用於 [Spotlight Han v1.2.1](releases/v1.2.1.md)。[下載 Apple Silicon 版](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.1)。
 
 ## v1.2 使用方式
 
@@ -305,7 +305,7 @@ cd Spotlight-Han
 
 腳本建立 `outputs/Spotlight Han.app` 並以本機簽章啟動。`--build-only` 只建置，不啟動。SwiftPM 沒有第三方套件依賴。跨機發行需要發行團隊的憑證與公證設定。
 
-[v1.2.0 下載頁](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0)提供已簽章及公證的 Apple Silicon DMG，以及內含已公證 App 的 ZIP。詳見[安裝說明](install.zh-Hant.md)。
+[v1.2.1 下載頁](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.1)提供已簽章及公證的 Apple Silicon DMG，以及內含已公證 App 的 ZIP。詳見[安裝說明](install.zh-Hant.md)。
 
 ```sh
 ./script/package_release.sh
@@ -392,7 +392,7 @@ MIT License · Copyright 2026 Enoooch0921.
 
 已連接來源會記住選擇；重新啟動後只在權限仍有效時安靜載入。資料夾書籤暫時無法解析時，會保留書籤與索引範圍，提示重新選取相同資料夾，不會直接丟掉原有設定。「忘記資料夾」才會主動清除保存的授權資料。這不代表程式能自行恢復已被 macOS 撤銷的權限。
 
-v1.2.0 使用 Developer ID Application 簽章，已通過 Apple 公證。從舊版升級時，macOS 可能要求重新授權。公證不會自動授予私人資料存取權。參考 [Apple 對程式識別與隱私授權的說明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)、[Developer ID 發行流程](https://developer.apple.com/developer-id/)。
+v1.2.1 使用 Developer ID Application 簽章，已通過 Apple 公證。從舊版升級時，macOS 可能要求重新授權。公證不會自動授予私人資料存取權。參考 [Apple 對程式識別與隱私授權的說明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)、[Developer ID 發行流程](https://developer.apple.com/developer-id/)。
 
 ### 檔案建立日期
 

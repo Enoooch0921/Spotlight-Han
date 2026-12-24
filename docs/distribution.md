@@ -1,12 +1,14 @@
 # Spotlight Han 直接發行
 
-## v1.2.0 發行狀態
+## v1.2.1 發行狀態
 
-本機目標為 macOS 14 以上、Apple Silicon、1.2.0（65）。保留 `local.hansearch.mac`。打包腳本不會安裝 App。已透過 Apple Developer 官網取得 Developer ID Application 憑證，核對 G2 憑證鏈、鑰匙圈配對私鑰與簽章時間戳記。發行用的 App 啟用 Hardened Runtime，只保留 Apple Events 自動化權限。
+本機目標為 macOS 14 以上、Apple Silicon、1.2.1（67）。保留 `local.hansearch.mac`。打包腳本不會安裝 App。已透過 Apple Developer 官網取得 Developer ID Application 憑證，核對 G2 憑證鏈、鑰匙圈配對私鑰與簽章時間戳記。發行用的 App 啟用 Hardened Runtime，包含 Apple Events 自動化和行事曆存取權限。
 
-App 及 DMG 均已通過 Apple 公證與 Gatekeeper 驗證。ZIP 內為附有票證的 App。公開安裝檔與校驗碼請見 [GitHub Release](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0)。本機打包產生的 `verification.txt` 及完整校驗表另供維護者核對。早期測試包使用相同版本號，驗證狀態不同。
+App 及 DMG 均已通過 Apple 公證與 Gatekeeper 驗證。ZIP 內為附有票證的 App。公開安裝檔與校驗碼請見 [GitHub Release](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.1)。本機打包產生的 `verification.txt` 及完整校驗表另供維護者核對。早期測試包使用相同版本號，驗證狀態不同。
 
 ## 發行前準備
+
+自 1.2.1（67）起，Release 簽章須包含 Apple Events 自動化與行事曆存取（`com.apple.security.personal-information.calendars`）。打包時也會檢查 `NSCalendarsFullAccessUsageDescription`。驗收時請使用尚未決定行事曆權限的測試帳號，在「資料來源」連接行事曆，確認 macOS 顯示完整取用提示，允許後等候狀態變成「已更新」。
 
 1. 已有可用簽章身分時直接沿用。若要建立新身分，由有權限的持有人在 [Apple Developer](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) 上傳發行機產生的 [CSR](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/)，下載 Developer ID Application 憑證並在同一台 Mac 匯入。請勿把簽章材料加入專案。
 2. 在鑰匙圈確認憑證下有私鑰。用 `security find-identity -v -p codesigning` 查看有效身分。若同一團隊有多個相符身分，使用 `HAN_SIGN_SHA1` 指定憑證指紋。
@@ -36,7 +38,7 @@ export HAN_NOTARY_PROFILE='Spotlight-Han'
 
 ## 檢查產物
 
-- `./script/package_release.sh --local` 供開發與 CI 使用。預設以 ad hoc 簽章建置，不會送出公證。正式模式要求 Developer ID Application、正確 Team、時間戳、Hardened Runtime 及 Apple Events 權限。任何一關失敗都會停止。
+- `./script/package_release.sh --local` 供開發與 CI 使用。預設以 ad hoc 簽章建置，不會送出公證。正式模式要求 Developer ID Application、正確 Team、時間戳、Hardened Runtime、Apple Events 自動化及行事曆存取權限。任何一關失敗都會停止。
 - 明確指定 `--signed-preview` 時只驗證簽章與封裝，不會提交公證。若同時指定已公證的 App，則會驗證其票證，DMG 仍只有簽章。正式模式遇到錯誤會停止，不會降級交付。
 - 全新建置的正式模式先提交 App ZIP，取得 Accepted 後在 App 附加並驗證票證，重建交付 ZIP，再簽署、公證及驗證 DMG。保留輸出目錄中的 `verification.txt`。詳見 [Apple 公證與裝訂說明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)。
 - 所有打包模式都會掛載 DMG、解壓 ZIP、驗證 App 簽章和時鐘捷徑，並比對主程式。進入腳本最後列出的 `outputs/releases/` 子目錄，執行 `shasum -a 256 -c SHA256SUMS.txt`。正式模式另以 `spctl` 驗證 App 及映像檔，在暫存副本加上隔離屬性並執行 `syspolicy_check distribution`。請保留系統安全防護。成功交付後腳本會清理本次打包暫存的三份 App 及公證上傳用 ZIP，保留提交收據和驗證紀錄。若途中失敗則保留暫存檔以便排查。

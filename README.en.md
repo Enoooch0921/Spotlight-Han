@@ -6,11 +6,17 @@
 
 An open-source macOS Spotlight alternative with Traditional/Simplified Chinese matching and an independent local filename index.
 
-**[Download v1.2.0 for Apple Silicon (DMG)](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.dmg)** · [ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.zip) · [SHA-256](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/SHA256SUMS.txt) · [Release notes](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0) · [Report an issue](https://github.com/Enoooch0921/Spotlight-Han/issues)
+**[Download v1.2.1 for Apple Silicon (DMG)](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/Spotlight-Han-1.2.1-macOS-arm64.dmg)** · [ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/Spotlight-Han-1.2.1-macOS-arm64.zip) · [SHA-256](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/SHA256SUMS.txt) · [Release notes](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.1) · [Report an issue](https://github.com/Enoooch0921/Spotlight-Han/issues)
 
 macOS 14 or later · Signed with Developer ID · Notarized by Apple
 
-## What's new in v1.2.0
+## What's new in v1.2.1
+
+- Fixed Calendar authorization. If permission stayed pending, reconnect Calendar under Settings → Data Sources and allow full access in the macOS prompt.
+- The search panel and menu bar stay responsive while a slow app opens.
+- Redesigned setup and settings. Skip folders and data sources during setup and add them later from the sidebar.
+
+## Search features in v1.2
 
 - Type `上個月修改的 Word 文件` to find Word documents modified last month. Click a filter to change the date or file type.
 - Preview PDF matches, speaker notes and subtitle timestamps beside your results. Jump to a matching line in a paired video.
@@ -55,7 +61,7 @@ Open the DMG and drag Spotlight Han to Applications. If you are upgrading, quit 
 - Selected full-text folders support Word paragraphs, PDF hits, slide notes, spreadsheet cells and SRT/VTT timecodes. Use Play to start a compatible video with the same base name in the same folder.
 - Adding common folders preserves your separate Spotlight setting. Favorites store file paths locally and only influence existing results.
 
-[Release notes](docs/releases/v1.2.0.md) · [Validation and limits](docs/validation/README.md) · [Preparing a signed build](docs/distribution.md)
+[Release notes](docs/releases/v1.2.1.md) · [Validation and limits](docs/validation/README.md) · [Preparing a signed build](docs/distribution.md)
 
 ## Build from source
 

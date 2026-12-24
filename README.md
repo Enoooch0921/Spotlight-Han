@@ -13,11 +13,17 @@ An open-source macOS Spotlight alternative with Traditional/Simplified Chinese s
 [![macOS checks](https://github.com/Enoooch0921/Spotlight-Han/actions/workflows/ci.yml/badge.svg)](https://github.com/Enoooch0921/Spotlight-Han/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**[下載 v1.2.0 安裝檔（DMG）](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.dmg)** · [ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/Spotlight-Han-1.2.0-macOS-arm64.zip) · [更新內容](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.0) · [安裝說明](docs/install.zh-Hant.md) · [使用手冊](docs/guide.zh-Hant.md) · [回報問題](https://github.com/Enoooch0921/Spotlight-Han/issues)
+**[下載 v1.2.1 安裝檔（DMG）](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/Spotlight-Han-1.2.1-macOS-arm64.dmg)** · [ZIP](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/Spotlight-Han-1.2.1-macOS-arm64.zip) · [更新內容](https://github.com/Enoooch0921/Spotlight-Han/releases/tag/v1.2.1) · [安裝說明](docs/install.zh-Hant.md) · [使用手冊](docs/guide.zh-Hant.md) · [回報問題](https://github.com/Enoooch0921/Spotlight-Han/issues)
 
 Apple Silicon · macOS 14 以上 · Developer ID 簽章 · Apple 公證
 
-## v1.2.0 有什麼新功能？
+## v1.2.1 更新重點
+
+- **修正行事曆授權。** 若先前一直顯示「尚未完成授權」，更新後到「設定 → 資料來源」重新連接行事曆，並在 macOS 提示中允許完整取用。
+- **減少開啟 App 時的停頓。** 即使目標 App 啟動較慢，也可以繼續使用搜尋框和選單列。
+- **重新設計初次使用引導和設定。** 可略過資料夾與資料來源設定，之後再從側欄選擇要連接的來源。
+
+## v1.2 搜尋功能
 
 - **用一句話找檔案。** 試著輸入 `上個月修改的 Word 文件`，再點搜尋條件調整日期或檔案類型。
 - **看見命中的位置。** 用雙欄預覽查看 PDF 頁碼、簡報備忘稿或字幕時間碼。影片和字幕同名時，可從命中處播放。
@@ -103,9 +109,9 @@ v1.2 也會找「影片／視頻」「隨身碟／U盤」等用詞，標示同�
 - 選取檔案按 **⌘K** 可複製命中段落、加入收藏、設定別名或檢查索引。按側欄按鈕開啟雙欄預覽。
 - 在已選的全文範圍內搜尋 Word 段落、投影片和備忘稿、Excel 儲存格、SRT／VTT 字幕。點播放按鈕可從字幕命中時間開啟同名影片。
 
-[使用說明](docs/guide.zh-Hant.md) · [v1.2 更新內容](docs/releases/v1.2.0.md) · [測試及限制](docs/validation/README.md)
+[使用說明](docs/guide.zh-Hant.md) · [v1.2.1 更新內容](docs/releases/v1.2.1.md) · [測試及限制](docs/validation/README.md)
 
-[下載 SHA-256 校驗檔](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.0/SHA256SUMS.txt) · [簽章與發行流程](docs/distribution.md)
+[下載 SHA-256 校驗檔](https://github.com/Enoooch0921/Spotlight-Han/releases/download/v1.2.1/SHA256SUMS.txt) · [簽章與發行流程](docs/distribution.md)
 
 ## 從原始碼建置
 
